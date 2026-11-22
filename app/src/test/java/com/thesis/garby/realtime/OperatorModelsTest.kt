@@ -47,7 +47,10 @@ class OperatorModelsTest {
 
     @Test
     fun everythingElseNeedsAFreshConfirmedState() {
-        val others = OperatorAction.entries.filter { it != OperatorAction.Estop && !it.isDeveloperAction }
+        // The Pi's own power actions have their own rule (piPowerFollowsThePisOwnRule).
+        val others = OperatorAction.entries.filter {
+            it != OperatorAction.Estop && !it.isDeveloperAction && !it.isPiPower
+        }
         val all = ready(stopped = true, canRelease = true, canContinue = true, canReverse = true, canReset = true)
         for (action in others) {
             assertNull(action.name, block(action, all))
@@ -137,10 +140,10 @@ class OperatorModelsTest {
 
     @Test
     fun runStepsAreReadExactlyOrNotAtAll() {
-        assertEquals(listOf(RunStep('F', 4000), RunStep('L', 980), RunStep('C', 100_000)),
-            parseRunSteps("F4000,L980,C100000"))
+        assertEquals(listOf(RunStep('F', 4000), RunStep('L', 980), RunStep('C', 650_000)),
+            parseRunSteps("F4000,L980,C650000"))
         assertEquals("Bump calibrate", RunStep('C', 1).name)
-        for (bad in listOf(null, "", "X10", "F0", "F100001", "F10,,L2", "F", "F1.5",
+        for (bad in listOf(null, "", "X10", "F0", "F650001", "F10,,L2", "F", "F1.5",
             (1..21).joinToString(",") { "F1" })) {
             assertTrue(bad.toString(), parseRunSteps(bad).isEmpty())
         }
@@ -174,24 +177,27 @@ class OperatorModelsTest {
             checkRunDraft(rows, speed, accel)
         fun problem(rows: List<RunDraftRow>, speed: String = "2351", accel: String = "4800") =
             (check(rows, speed, accel) as RunDraftCheck.Problem).reason
-        val ready = check(listOf(RunDraftRow('F', "10000"), RunDraftRow('L', "980"), RunDraftRow('C', "007")),
-            speed = "8000", accel = "20000") as RunDraftCheck.Ready
-        assertEquals("F10000,L980,C7", ready.program.wire)
-        assertEquals(8000 to 20000, ready.program.speed to ready.program.accel)
+        val ready = check(listOf(RunDraftRow('F', "650000"), RunDraftRow('L', "980"), RunDraftRow('C', "007")),
+            speed = "10000", accel = "8500") as RunDraftCheck.Ready
+        assertEquals("F650000,L980,C7", ready.program.wire)
+        assertEquals(10_000 to 8500, ready.program.speed to ready.program.accel)
+        assertNotNull(runStartLimitsBlock(ready.program, OperatorStatus()))
+        assertNull(runStartLimitsBlock(ready.program, OperatorStatus(runStartLimits = 2)))
         assertEquals("Add at least one step.", problem(emptyList()))
         assertEquals("At most 20 steps.", problem(List(21) { RunDraftRow('F', "1") }))
         assertTrue(check(List(20) { RunDraftRow('F', "1") }) is RunDraftCheck.Ready)
-        assertEquals("Step 2: enter the number of steps (1–100000).",
+        assertEquals("Step 2: enter the number of steps (1–650000).",
             problem(listOf(RunDraftRow('F', "1"), RunDraftRow('B', ""))))
-        assertEquals("Step 1: steps must be a whole number from 1 to 100000.", problem(listOf(RunDraftRow('F', "0"))))
-        assertEquals("Step 1: steps must be a whole number from 1 to 100000.", problem(listOf(RunDraftRow('F', "100001"))))
+        assertEquals("Step 1: steps must be a whole number from 1 to 650000.", problem(listOf(RunDraftRow('F', "0"))))
+        assertEquals("Step 1: steps must be a whole number from 1 to 650000.", problem(listOf(RunDraftRow('F', "650001"))))
         assertEquals("Step 1: choose what it does.", problem(listOf(RunDraftRow('X', "5"))))
         val one = listOf(RunDraftRow('F', "5"))
         assertEquals("Max speed: enter a whole number.", problem(one, speed = ""))
-        assertEquals("Max speed must be a whole number from 2351 to 8000 steps/s.", problem(one, speed = "2350"))
-        assertEquals("Max speed must be a whole number from 2351 to 8000 steps/s.", problem(one, speed = "99999999999"))
+        assertEquals("Max speed must be a whole number from 2351 to 10000 steps/s.", problem(one, speed = "2350"))
+        assertEquals("Max speed must be a whole number from 2351 to 10000 steps/s.", problem(one, speed = "10001"))
+        assertEquals("Max speed must be a whole number from 2351 to 10000 steps/s.", problem(one, speed = "99999999999"))
         assertEquals("Acceleration: enter a whole number.", problem(one, accel = "4.8"))
-        assertEquals("Acceleration must be a whole number from 100 to 20000 steps/s².", problem(one, accel = "20001"))
+        assertEquals("Acceleration must be a whole number from 100 to 8500 steps/s².", problem(one, accel = "8501"))
         // The rows survive rotation as text, and anything foreign in it is dropped.
         val rows = listOf(RunDraftRow('F', "4000"), RunDraftRow('R', ""), RunDraftRow('C', "100000"))
         assertEquals(rows, decodeRunDraft(encodeRunDraft(rows)))
@@ -213,6 +219,47 @@ class OperatorModelsTest {
         assertNotNull(block(OperatorAction.Reboot, running))
         // Unknown stop state is not "stopped".
         assertNotNull(block(OperatorAction.Release, ready(stopped = null)))
+    }
+
+    @Test
+    fun piPowerFollowsThePisOwnRule() {
+        // Danger tab (owner, 2026-11-18): the Pi decides (can_power_pi); the phone only explains.
+        val stopped = ready(stopped = true).copy(canPowerPi = true)
+        for (action in listOf(OperatorAction.PiReboot, OperatorAction.PiShutdown)) {
+            assertTrue(action.isPiPower)
+            assertFalse(action.isDeveloperAction)
+            assertNull(action.name, block(action, stopped))
+            // Without a controller link the Pi latches the stop itself, so it may still allow it.
+            assertNull(action.name, block(action, stopped.copy(connected = false, supported = false,
+                emergencyStopped = null)))
+            assertEquals("Apply the emergency stop first; the controllers must confirm it.",
+                block(action, ready(stopped = false).copy(canPowerPi = false)))
+            assertEquals("Waiting for the controllers to confirm the emergency stop.",
+                block(action, ready(stopped = null).copy(supported = false, canPowerPi = false)))
+            assertEquals("The Pi is still finishing the last action.",
+                block(action, stopped.copy(canPowerPi = false, pending = true)))
+            assertEquals("Stop state storage failed; restart/release unavailable",
+                block(action, stopped.copy(canPowerPi = false,
+                    message = "Stop state storage failed; restart/release unavailable")))
+            // Older Pi software sends no canPowerPi: never offered.
+            assertEquals("Update GARBY's robot software to shut down or reboot the Pi from the phone.",
+                block(action, ready(stopped = true)))
+            assertNotNull(block(action, stopped, busy = true))
+            assertNotNull(block(action, stopped, online = false))
+            assertNotNull(block(action, null))
+            assertNotNull(block(action, stopped.copy(updatedAtMs = now - OperatorLimits.STATUS_STALE_AFTER_MS - 1)))
+            // A Pi power request carries none of the developer fields.
+            assertEquals(Pair<Int?, Boolean?>(null, null), requestFields(action, 7, true))
+        }
+        fun accepted(action: String) = OperatorCommand("a".repeat(32), now - 1_000L, "uid", action,
+            OperatorCommandStatus.Accepted, "")
+        assertEquals("Shut down Raspberry Pi: the Pi is shutting down. Wait about 20 seconds before " +
+            "switching the robot's power off.", operatorOutcomeText(accepted("PI_SHUTDOWN"), now))
+        assertEquals("Reboot Raspberry Pi: the Pi is restarting. The emergency stop stays on.",
+            operatorOutcomeText(accepted("PI_REBOOT"), now))
+        assertEquals("Reboot Raspberry Pi: refused (this robot software cannot shut down or reboot the " +
+            "Pi from the phone).", operatorOutcomeText(OperatorCommand("a".repeat(32), now - 1_000L, "uid",
+            "PI_REBOOT", OperatorCommandStatus.Failed, "pi_power_unavailable"), now))
     }
 
     @Test
@@ -282,7 +329,8 @@ class OperatorModelsTest {
         assertEquals(
             listOf("ESTOP", "RELEASE", "CONTINUE", "REVERSE", "SONAR_ON", "SONAR_OFF", "FRONT_READONLY_ON",
                 "FRONT_READONLY_OFF", "BACK_READONLY_ON", "BACK_READONLY_OFF", "SIDE_READONLY_ON",
-                "SIDE_READONLY_OFF", "REBOOT",
+                "SIDE_READONLY_OFF", "REBOOT", "PI_REBOOT", "PI_SHUTDOWN",
+                "DEV_PLACE_BASE", "DEV_PLACE_COLLECTION", "DEV_ROUTE_TO_COLLECTION", "DEV_ROUTE_TO_BASE",
                 "DEV_TEST_F", "DEV_TEST_B", "DEV_TEST_L", "DEV_TEST_R", "DEV_TEST_L90", "DEV_TEST_R90",
                 "DEV_TEST_M1", "DEV_TEST_M2", "DEV_TEST_I", "DEV_CANCEL",
                 "DEV_RUN_START", "DEV_RUN_CONTINUE", "DEV_RUN_UNDO", "DEV_RUN_CLEAR",

@@ -2,7 +2,7 @@ package com.thesis.garby.realtime
 
 /** Each condition the app checks before it writes a return-to-base request. */
 enum class ReturnCheck {
-    /** The Pi's destination flag is set and, when published, its state is AT_DESTINATION. */
+    /** The Pi's route.canReturn; older Pi versions require their destination flag/state. */
     AtDestination,
 
     /** The Pi heartbeat is fresh. */
@@ -24,13 +24,25 @@ enum class ReturnCheck {
     NoReturnInFlight
 }
 
-data class ReturnCheckResult(val check: ReturnCheck, val passed: Boolean)
+data class ReturnCheckResult(val check: ReturnCheck, val passed: Boolean, val reason: String? = null)
 
 data class ReturnReadiness(val results: List<ReturnCheckResult>) {
     val canSend: Boolean get() = results.isNotEmpty() && results.all { it.passed }
 
     /** The first unmet condition, in the order the screen lists them. */
     val firstUnmet: ReturnCheck? get() = results.firstOrNull { !it.passed }?.check
+
+    val blockedReason: String? get() = results.firstOrNull { !it.passed }?.let { result ->
+        result.reason ?: when (result.check) {
+            ReturnCheck.AtDestination -> "GARBY is not waiting at the Collection area."
+            ReturnCheck.RobotOnline -> "Waiting for a fresh GARBY report."
+            ReturnCheck.BleLink -> "Waiting for GARBY's controller connection."
+            ReturnCheck.Lidar -> "Waiting for GARBY's distance scanner."
+            ReturnCheck.Cloud -> "Waiting for the cloud connection."
+            ReturnCheck.Internet -> "Connect this phone to the internet."
+            ReturnCheck.NoReturnInFlight -> "A return is already in progress."
+        }
+    }
 
     fun passed(check: ReturnCheck): Boolean = results.firstOrNull { it.check == check }?.passed == true
 
@@ -42,22 +54,25 @@ data class ReturnReadiness(val results: List<ReturnCheckResult>) {
 /**
  * The app's return gate. It never grants motion; it only decides whether the app may ask.
  *
- * Destination readiness is strict because the Pi relays any fresh request: a request reaching
- * the executor while it is still driving outbound latches a route fault (`[RETURN REJECTED]`).
- * The Pi's flag must be set and, when the Pi publishes a state, that state must agree.
+ * The fresh Pi route mirror permits returning from a remembered Collection area after release
+ * or restart. Only an absent route object uses the older destination flag/state rule.
  */
 fun evaluateReturnReadiness(
     status: DeviceStatus?,
     cloudConnected: Boolean,
     internetAvailable: Boolean,
     returnInFlight: Boolean,
-    nowMs: Long
+    nowMs: Long,
+    operator: OperatorStatus? = null,
+    operatorLoaded: Boolean = true
 ): ReturnReadiness {
-    val atDestination = status != null && status.isReadyToReturn == true &&
-        (status.robotState == null || status.robotState == RobotState.AtDestination)
+    val routeBlock = routeRequestBlockReason(operator, operatorLoaded, nowMs, returning = true)
+    val atDestination = routeBlock == null && (operator?.route != null ||
+        (status != null && status.isReadyToReturn == true &&
+            (status.robotState == null || status.robotState == RobotState.AtDestination)))
     return ReturnReadiness(
         listOf(
-            ReturnCheckResult(ReturnCheck.AtDestination, atDestination),
+            ReturnCheckResult(ReturnCheck.AtDestination, atDestination, routeBlock),
             ReturnCheckResult(ReturnCheck.RobotOnline, robotPresence(status, nowMs) == RobotPresence.Live),
             ReturnCheckResult(ReturnCheck.BleLink, status?.bleConnected == true),
             ReturnCheckResult(ReturnCheck.Lidar, status?.lidarHealthy == true),

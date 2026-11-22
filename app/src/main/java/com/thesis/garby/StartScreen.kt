@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.thesis.garby.ui.ContactSupportButton
 import com.thesis.garby.ui.glass.Backdrop
 import com.thesis.garby.ui.glass.GlassButton
 import com.thesis.garby.ui.glass.GlassPanel
@@ -76,7 +77,7 @@ fun StartScreen(
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            "Operator console",
+                            "Operator Remote",
                             style = MaterialTheme.typography.titleMedium,
                             color = GarbyColors.Rose
                         )
@@ -152,11 +153,13 @@ fun StartScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "Signs in anonymously with Firebase. No password is stored on this phone.",
+                            "Keep this phone connected to the internet while you use GARBY.",
                             style = MaterialTheme.typography.bodySmall,
                             color = GarbyColors.TextMuted,
                             textAlign = TextAlign.Center
                         )
+                        Spacer(Modifier.height(18.dp))
+                        ContactSupportButton(Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -195,7 +198,7 @@ private fun StartErrorPreview() {
     GarbyTheme {
         StartScreen(
             isAuthenticating = false,
-            errorMessage = "Firebase connection timed out. Check internet and try again.",
+            errorMessage = "Could not connect in time. Check the internet connection and try again.",
             onConnect = {}
         )
     }

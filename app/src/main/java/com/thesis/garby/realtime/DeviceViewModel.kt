@@ -46,6 +46,8 @@ data class DeviceUiState(
     val mq4: SensorReadingUiState = SensorReadingUiState(),
     val device: DeviceStatusUiState = DeviceStatusUiState(),
     val disposal: DisposalUiState = DisposalUiState(),
+    val operator: OperatorStatus? = null,
+    val operatorLoaded: Boolean = false,
     /** Clock used for every age shown on screen; ticks every [RtdbConstants.FRESHNESS_TICK_MS]. */
     val nowMs: Long = 0L
 ) {
@@ -87,6 +89,7 @@ class DeviceViewModel : ViewModel() {
         collectSensor(this, SensorKey.Mq137, startupDelayMs = 240L)
         collectSensor(this, SensorKey.Mq4, startupDelayMs = 320L)
         collectDeviceStatus(this)
+        collectRouteStatus(this)
         collectDisposal(this)
         startFreshnessTicker(this)
         awaitCancellation()
@@ -107,12 +110,26 @@ class DeviceViewModel : ViewModel() {
         }
     }
 
+    private fun collectRouteStatus(scope: CoroutineScope) {
+        scope.launch(GarbyDispatchers.background) {
+            OperatorDb.operatorStatus(deviceId)
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    _uiState.update { it.copy(operator = null, operatorLoaded = false) }
+                }
+                .collect { operator ->
+                    _uiState.update { it.copy(operator = operator, operatorLoaded = true) }
+                }
+        }
+    }
+
     /** Called only after explicit confirmation; recheck the gate before doing any cloud work. */
     fun requestDisposal() {
         if (disposalJob?.isActive == true) return
         val state = _uiState.value
         val blocked = disposalBlockReason(state.device.status, state.cloudConnected,
-            state.internetAvailable, state.disposal, System.currentTimeMillis())
+            state.internetAvailable, state.disposal, System.currentTimeMillis(),
+            state.operator, state.operatorLoaded)
         val uid = FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() }
         if (blocked != null || uid == null) {
             _uiState.update { it.copy(disposal = it.disposal.copy(

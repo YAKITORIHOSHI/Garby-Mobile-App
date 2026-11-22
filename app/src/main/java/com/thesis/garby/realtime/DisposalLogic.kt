@@ -65,7 +65,9 @@ fun disposalBlockReason(
     cloudConnected: Boolean,
     internetAvailable: Boolean,
     disposal: DisposalUiState,
-    nowMs: Long
+    nowMs: Long,
+    operator: OperatorStatus? = null,
+    operatorLoaded: Boolean = true
 ): String? = when {
     !internetAvailable -> "Connect this phone to the internet."
     !cloudConnected -> "Waiting for the cloud connection."
@@ -73,6 +75,8 @@ fun disposalBlockReason(
     disposal.submitting -> "Sending manual disposal request…"
     disposal.command?.unresolved == true -> "A manual disposal request is still waiting for confirmation."
     status == null || !isFreshTimestamp(status.lastSeenMs, nowMs) -> "Waiting for a fresh GARBY report."
+    routeRequestBlockReason(operator, operatorLoaded, nowMs, returning = false) != null ->
+        routeRequestBlockReason(operator, operatorLoaded, nowMs, returning = false)
     status.robotState != RobotState.Idle -> "GARBY must be idle at base."
     status.bleConnected != true -> "Waiting for GARBY's controller connection."
     status.manualDisposalReady != true || status.manualDisposalUpdatedAtMs <= 0L ||

@@ -28,7 +28,8 @@ class RobotActivityTest {
     @Test
     fun onlyReportedTurnStepsOrTheExplicitParkingAlignmentShowTurning() {
         for (leg in listOf("Outbound step 2 of 9: left turn", "Return step 3 of 9: right turn",
-            "Return step 3 of 9: right turn (way back) · station step, station walls ignored")) {
+            "Return step 3 of 9: right turn (way back) · station step, station walls ignored",
+            "Outbound step 3 of 7: left turn · centre turn, only the spin circle and moving objects hold it")) {
             val result = activity(status(leg = leg))
             assertEquals(RobotActivity.Turning, result.activity)
             assertEquals(leg, result.routeLeg)

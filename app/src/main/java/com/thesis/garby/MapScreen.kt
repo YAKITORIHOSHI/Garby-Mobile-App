@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,9 +63,13 @@ import com.thesis.garby.realtime.markerSummary
 import com.thesis.garby.ui.glass.GlassPanel
 import com.thesis.garby.ui.glass.GlassScaffold
 import com.thesis.garby.ui.glass.GlassShapes
+import com.thesis.garby.ui.glass.GlassTier
 import com.thesis.garby.ui.glass.GlassTopBar
+import com.thesis.garby.ui.glass.glassInsetFill
 import com.thesis.garby.ui.glass.RadarLoader
 import com.thesis.garby.ui.glass.RevealWhenLoaded
+import com.thesis.garby.ui.glass.glassSelectionFill
+import com.thesis.garby.ui.glass.glassSurface
 import com.thesis.garby.ui.glass.widthCap
 import com.thesis.garby.ui.theme.GarbyColors
 import androidx.compose.ui.platform.LocalConfiguration
@@ -96,7 +102,7 @@ fun MapScreen(viewModel: OperatorViewModel) {
     val piReporting = state.status.isFresh(state.nowMs)
     val (subtitle, subtitleColor) = when {
         !state.online -> "This phone is offline" to GarbyColors.Warning
-        state.mapRefused -> "Not on GARBY's operator list" to GarbyColors.Warning
+        state.mapRefused -> "Map not available on this phone" to GarbyColors.Warning
         state.mapError != null -> state.mapError.orEmpty() to GarbyColors.Warning
         state.mapSleeping -> "Sleeping · no new scan for 10 seconds" to GarbyColors.TextMuted
         frame != null && !stale -> "Live · ${"%.1f".format(locale, (state.nowMs - frame.atMs + frame.ageMs).coerceAtLeast(0L) / 1000f)} s old" to GarbyColors.Ok
@@ -127,7 +133,7 @@ fun MapScreen(viewModel: OperatorViewModel) {
                             Box(Modifier.widthIn(max = MapDisplaySize).fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
                                 RadarLoader(
                                     label = when {
-                                        state.mapRefused -> "Not on GARBY's operator list: this phone's ID is on Controls"
+                                        state.mapRefused -> "This phone cannot show the map yet. Ask the supervisor to set it up."
                                         state.frameLoaded && !piReporting -> "GARBY is not sending scans"
                                         else -> "Waiting for GARBY's LiDAR"
                                     },
@@ -175,18 +181,24 @@ fun MapScreen(viewModel: OperatorViewModel) {
                 val seen = frame?.takeIf { !stale }?.let { markerSummary(it.people, it.movers, it.objects) }
                 Text(
                     seen ?: if (stale) "No current scan." else "Nothing marked.",
-                    style = MaterialTheme.typography.bodyLarge, color = GarbyColors.TextSecondary
+                    style = MaterialTheme.typography.bodyLarge, color = GarbyColors.TextSecondary,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
-                if (frame != null && !stale) {
-                    if (frame.hold.isNotBlank()) DetailLine("Held by", frame.hold, GarbyColors.Warning)
-                    if (frame.zones.isNotBlank()) DetailLine("Zones", frame.zones.replace(",", ", "), GarbyColors.TextSecondary)
-                    val walls = listOfNotNull(
-                        frame.wallLeftCm?.let { "left ${"%.0f".format(locale, it)} cm" },
-                        frame.wallRightCm?.let { "right ${"%.0f".format(locale, it)} cm" },
-                        frame.headingDeg?.let { "heading ${"%+.1f".format(locale, it)}°" }
-                    )
-                    if (walls.isNotEmpty()) DetailLine("Walls", walls.joinToString(", "), GarbyColors.TextSecondary)
-                }
+                // The same three lines on every scan, "—" when empty (owner, 2026-11-20: cards must
+                // not resize as their words change).
+                val current = frame?.takeIf { !stale }
+                val walls = current?.let {
+                    listOfNotNull(
+                        it.wallLeftCm?.let { cm -> "left ${"%.0f".format(locale, cm)} cm" },
+                        it.wallRightCm?.let { cm -> "right ${"%.0f".format(locale, cm)} cm" },
+                        it.headingDeg?.let { deg -> "heading ${"%+.1f".format(locale, deg)}°" }
+                    ).joinToString(", ")
+                }.orEmpty()
+                val hold = current?.hold.orEmpty()
+                DetailLine("Held by", hold.ifBlank { "—" },
+                    if (hold.isNotBlank()) GarbyColors.Warning else GarbyColors.TextSecondary)
+                DetailLine("Zones", current?.zones.orEmpty().replace(",", ", ").ifBlank { "—" }, GarbyColors.TextSecondary)
+                DetailLine("Walls", walls.ifBlank { "—" }, GarbyColors.TextSecondary)
                 Spacer(Modifier.height(10.dp))
                 LegendRow(PersonRed, "Likely person: person-sized and seen moving", round = true)
                 LegendRow(MovingAmber, "Other moving object", round = true)
@@ -206,8 +218,11 @@ fun MapScreen(viewModel: OperatorViewModel) {
 private fun RangeChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(GlassShapes.Pill)
-            .background(if (selected) GarbyColors.Ember.copy(alpha = 0.4f) else GarbyColors.GlassStrokeFaint)
+            .glassSurface(
+                GlassShapes.Pill,
+                GlassTier.Clear,
+                fill = remember(selected) { if (selected) glassSelectionFill() else glassInsetFill() }
+            )
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
@@ -220,9 +235,11 @@ private fun RangeChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun DetailLine(label: String, value: String, color: Color) {
-    Row(Modifier.padding(top = 4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Text("$label  ", style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextMuted)
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = color)
+        // Two lines whatever the scan says, so the card keeps its height.
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = color, modifier = Modifier.weight(1f),
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -32,8 +32,16 @@ data class RobotStateUi(
 /**
  * Wording follows the robot's actual behaviour (README "What it does" and "Use"). A null state
  * means the Pi does not publish one; its destination flag is then the only evidence.
+ * [reverseTowardBase] is where reverse to start is driving (realtime.reverseTowardBase): back to
+ * base after an interrupted outbound route, back to the collection point after an interrupted
+ * return, null when the Pi's route step does not say.
  */
-fun robotStateUi(state: RobotState?, readyFlag: Boolean?, location: RobotLocation? = null): RobotStateUi = when (state) {
+fun robotStateUi(
+    state: RobotState?,
+    readyFlag: Boolean?,
+    location: RobotLocation? = null,
+    reverseTowardBase: Boolean? = null
+): RobotStateUi = when (state) {
     RobotState.Idle -> RobotStateUi(
         title = when (location) {
             RobotLocation.PointA -> "At point A · Station"
@@ -82,10 +90,19 @@ fun robotStateUi(state: RobotState?, readyFlag: Boolean?, location: RobotLocatio
     RobotState.Reversing -> RobotStateUi(
         title = "Driving back to the start",
         description = "The operator sent GARBY back along the route it was on. It turned around and " +
-            "drives forward to where that route began, stopping for anything in its path.",
+            "drives forward to where that route began" + when (reverseTowardBase) {
+                true -> " (base)"
+                false -> " (the collection point)"
+                null -> ""
+            } + ", stopping for anything in its path.",
         icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
         color = GarbyColors.Info,
-        route = RoutePosition.ToBase,
+        // Reversing an interrupted return drives back to the collection point, not to base.
+        route = when (reverseTowardBase) {
+            true -> RoutePosition.ToBase
+            false -> RoutePosition.ToDestination
+            null -> RoutePosition.Unknown
+        },
         moving = true
     )
     RobotState.Fault -> RobotStateUi(
@@ -134,7 +151,7 @@ fun healthColor(level: HealthLevel): Color = when (level) {
 }
 
 fun returnCheckLabel(check: ReturnCheck): String = when (check) {
-    ReturnCheck.AtDestination -> "Waiting at the collection point"
+    ReturnCheck.AtDestination -> "At the Collection area"
     ReturnCheck.RobotOnline -> "GARBY reporting"
     ReturnCheck.BleLink -> "Pi to robot Bluetooth link"
     ReturnCheck.Lidar -> "LiDAR scanning"
@@ -145,7 +162,7 @@ fun returnCheckLabel(check: ReturnCheck): String = when (check) {
 
 /** Why the send button is disabled, as one sentence for the first unmet check. */
 fun returnCheckBlocker(check: ReturnCheck): String = when (check) {
-    ReturnCheck.AtDestination -> "GARBY is not waiting at the collection point."
+    ReturnCheck.AtDestination -> "GARBY is not at the Collection area."
     ReturnCheck.RobotOnline -> "GARBY's Pi is not reporting."
     ReturnCheck.BleLink -> "The Pi has no Bluetooth link to the robot."
     ReturnCheck.Lidar -> "The LiDAR is not scanning."

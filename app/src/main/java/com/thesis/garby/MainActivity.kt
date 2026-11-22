@@ -29,14 +29,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -53,9 +55,13 @@ import com.thesis.garby.firestore.AuthViewModel
 import com.thesis.garby.notifications.GarbyNotificationHelper
 import com.thesis.garby.performance.LocalPerformanceProfile
 import com.thesis.garby.realtime.OperatorAction
+import com.thesis.garby.ui.FloatingDockMetrics
 import com.thesis.garby.ui.GarbyBottomBar
 import com.thesis.garby.ui.GarbyTab
 import com.thesis.garby.ui.LocalFloatingDockInset
+import com.thesis.garby.ui.LocalKeyboardDockInset
+import com.thesis.garby.ui.glass.Backdrop
+import com.thesis.garby.ui.glass.GlassBackdrop
 import com.thesis.garby.ui.glass.tabEnter
 import com.thesis.garby.ui.glass.tabExit
 import com.thesis.garby.ui.hideSystemBars
@@ -196,8 +202,7 @@ private fun GarbyAppContent(
 }
 
 /**
- * The four tabs above one bottom bar. A tab change slides the way the bar does (GlassMotion.kt);
- * each tab keeps its own state, and Back from any tab returns to Home.
+ * The five tabs share one dock and keep their own state. Back from any tab returns to Home.
  */
 @Composable
 private fun GarbyNavHost(
@@ -215,6 +220,9 @@ private fun GarbyNavHost(
     }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val selected = GarbyTab.fromRoute(backStackEntry?.destination?.route)
+    val tabOrder = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+
+    fun tabIndex(route: String?): Int = GarbyTab.fromRoute(route).ordinal * tabOrder
 
     fun open(tab: GarbyTab) {
         navController.navigate(tab.route) {
@@ -224,10 +232,19 @@ private fun GarbyNavHost(
         }
     }
 
-    var dockHeightPx by remember { mutableIntStateOf(0) }
-    val dockInset = with(LocalDensity.current) { dockHeightPx.toDp() }
-    CompositionLocalProvider(LocalFloatingDockInset provides dockInset) {
-        Box(Modifier.fillMaxSize()) {
+    // Keyboard closed: screens pad their content by the whole dock and scroll under its glass.
+    // Keyboard open: they end above the stop riding on it instead (BottomBar.kt).
+    val dock = remember { FloatingDockMetrics() }
+    val density = LocalDensity.current
+    val dockInset by remember(density) {
+        derivedStateOf { with(density) { if (dock.keyboardPx > 0) 0.dp else dock.restingPx.toDp() } }
+    }
+    val keyboardDockInset = remember(dock) { { dock.keyboardPx } }
+    CompositionLocalProvider(
+        LocalFloatingDockInset provides dockInset,
+        LocalKeyboardDockInset provides keyboardDockInset
+    ) {
+        GlassBackdrop(Backdrop.Vivid, Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = GarbyTab.Home.route,
@@ -253,16 +270,18 @@ private fun GarbyNavHost(
                 composable(GarbyTab.Map.route) { MapScreen(viewModel = operatorViewModel) }
                 composable(GarbyTab.Controls.route) { ControlsScreen(viewModel = operatorViewModel) }
                 composable(GarbyTab.Activity.route) {
-                    ReturnScreen(viewModel = returnViewModel, onBack = { open(GarbyTab.Home) })
+                    ReturnScreen(viewModel = returnViewModel, operatorViewModel = operatorViewModel)
+                }
+                composable(GarbyTab.Logs.route) {
+                    LogsScreen(viewModel = operatorViewModel)
                 }
             }
             FloatingOperatorDock(
                 viewModel = operatorViewModel,
                 selected = selected,
                 onSelect = ::open,
-                modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { size ->
-                    if (dockHeightPx != size.height) dockHeightPx = size.height
-                }
+                metrics = dock,
+                modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
     }
@@ -274,11 +293,10 @@ private fun FloatingOperatorDock(
     viewModel: OperatorViewModel,
     selected: GarbyTab,
     onSelect: (GarbyTab) -> Unit,
+    metrics: FloatingDockMetrics,
     modifier: Modifier = Modifier
 ) {
     val stopState by viewModel.stopState.collectAsStateWithLifecycle()
     GarbyBottomBar(selected = selected, onSelect = onSelect, stopState = stopState,
-        onStop = { viewModel.send(OperatorAction.Estop) }, modifier = modifier)
+        onStop = { viewModel.send(OperatorAction.Estop) }, modifier = modifier, metrics = metrics)
 }
-
-private fun tabIndex(route: String?): Int = GarbyTab.fromRoute(route).ordinal

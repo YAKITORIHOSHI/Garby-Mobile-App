@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.thesis.garby.network.NetworkConnectivityManager
 import com.thesis.garby.notifications.GarbyNotificationHelper
+import com.thesis.garby.notifications.RobotAlertWatcher
 import com.thesis.garby.performance.DevicePerformance
 import com.thesis.garby.ui.ResourceBitmaps
 
@@ -23,6 +24,8 @@ class GarbyApplication : Application() {
             GarbyNotificationHelper.createNotificationChannel(this)
             // The FCM token is saved by AuthViewModel once a session exists: the database
             // rejects unauthenticated writes, so saving it here at launch only failed.
+            // Blocked / arrival / stop alerts follow the signed-in user, not a screen.
+            RobotAlertWatcher.start(this)
         } catch (e: Exception) {
             Log.e(TAG, "Firebase initialization failed", e)
         }

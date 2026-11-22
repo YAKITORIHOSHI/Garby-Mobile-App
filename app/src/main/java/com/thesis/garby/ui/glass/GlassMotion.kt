@@ -14,8 +14,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -55,26 +53,26 @@ import com.thesis.garby.ui.theme.GarbyColors
 // -------------------------------------------------------------------------------------------
 // Screen changes
 // -------------------------------------------------------------------------------------------
-// Tabs sit side by side under the bottom bar, so a change moves the way the bar does: the new
-// screen arrives from the side of its tab, settles with a spring and a slight scale, while the
-// old one eases away the other way. Nothing here runs on the conservative performance profile.
+// The incoming page follows the dock selection. The conservative profile uses a short slide.
 
 fun tabEnter(fromIndex: Int, toIndex: Int, reducedEffects: Boolean): EnterTransition {
-    if (reducedEffects) return EnterTransition.None
-    val direction = if (toIndex >= fromIndex) 1 else -1
+    if (toIndex == fromIndex) return EnterTransition.None
+    val direction = toIndex.compareTo(fromIndex)
+    if (reducedEffects) {
+        return slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { width -> direction * width / 18 }
+    }
     return slideInHorizontally(
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-    ) { width -> direction * width / 5 } +
-        fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-        scaleIn(tween(280, easing = FastOutSlowInEasing), initialScale = 0.96f)
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium)
+    ) { width -> direction * width / 10 } +
+        fadeIn(tween(240, easing = FastOutSlowInEasing))
 }
 
 fun tabExit(fromIndex: Int, toIndex: Int, reducedEffects: Boolean): ExitTransition {
-    if (reducedEffects) return ExitTransition.None
-    val direction = if (toIndex >= fromIndex) -1 else 1
+    if (reducedEffects || toIndex == fromIndex) return ExitTransition.None
+    val direction = fromIndex.compareTo(toIndex)
     return slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { width ->
-        direction * width / 8
-    } + fadeOut(tween(150)) + scaleOut(tween(200), targetScale = 0.98f)
+        direction * width / 16
+    } + fadeOut(tween(170))
 }
 
 /** Content that rises into place when it replaces its skeleton. */

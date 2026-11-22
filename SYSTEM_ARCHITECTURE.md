@@ -22,7 +22,7 @@ Callbacks use the delivered NetworkCapabilities rather than synchronously queryi
 inside a callback. A current-network check ignores late loss/capability events from the previous
 default network during a handoff. INTERNET and VALIDATED are required; Wi-Fi alone is insufficient.
 
-Home has a separate Current activity card. `RobotActivity.kt` projects the existing fresh
+The Home trip tracker uses `RobotActivity.kt` to project the fresh
 operator mirror into execution labels; it does not participate in any command gate. Pi/cloud/
 phone/MCU availability is checked before displaying live activity. Confirmed emergency stop and
 route fault take priority; on active routes a reported hold is Blocked, and a turn leg from
@@ -30,9 +30,13 @@ route fault take priority; on active routes a reported hold is Blocked, and a tu
 Turning. Otherwise active routes show Running; IDLE and completed outbound show Idle and Parked.
 Neither IDLE nor Running proves physical wheel movement or location. Unknown reports are explicit.
 
-`OperatorViewModel.activityState` maps/deduplicates on the existing bounded background dispatcher
-and is shared only while observed. The small Home card collects it separately; navigation and
-the grid do not collect full operator state. It reuses the existing operator listener and clock.
+Home reads the optional `operator.trip` report from the existing operator listener and clock.
+`HomePresentation.kt` places the latest estimate on the schematic between fixed Base and
+Collection area endpoints. During a hold or after 6 seconds without a position report, the
+marker is stationary and labelled with its status. When there is no position, it shows the
+reported leg if available. Endpoint completion still uses confirmed arrival. Android eases
+between successive reports while GARBY is running. Reduced-effects devices use the reported
+position immediately. The tracker does not need the Map lease.
 
 The Map loading area is centered in a full-width host, its text uses centered alignment, and
 the Range controls use a centered wrapping FlowRow with radio selection semantics. The small
@@ -41,8 +45,8 @@ requested by the owner. It runs only while waiting on a RESUMED Map lifecycle, w
 in the drawing callback and cached geometry/brushes. Live data and ten-second sleep remove it.
 Range limits, map size, lease lifecycle and scroll-under-bar behavior are unchanged.
 
-`MainDashboard` has no return dock. `ReturnScreen` is the Activity tab and owns an inline
-Send back to base card, its confirmation, readiness checks and progress.
+`MainDashboard` owns the Return to Base action and confirmation. `ReturnScreen` shows the
+read-only return history, readiness, and system reports on Activity.
 
 `MapScreen` limits the drawing to 320 dp without changing the 2/4/8 m ranges or the 360
 returns. `drawWithCache` retains geometry only for the current frame/range/display size.
@@ -74,10 +78,10 @@ The UI is split into a state-bound `ControlsScreen` and previewable `ControlsCon
 receives the existing three-argument `OperatorViewModel.send` callback and notice dismissal.
 Its `ControlButton` uses the same enabled/loading state and command gate as before.
 
-Glass surfaces cache static gradients and edge reflections; the page does not decode a backdrop
-bitmap or allocate live-blur/shader targets. Button feedback is only on interaction, and the
-conservative performance profile skips shadows and scale animation. Sensor/speed selectors
-wrap and expose checkbox/radio semantics; action labels wrap rather than being ellipsized.
+Controls shares the sampled marble backdrop, refractive header and cached glass brushes with the
+other tabs. Its fields, menus, sensor switches and disabled actions use the shared glass surface.
+Button feedback runs on interaction. The conservative performance profile skips scale animation.
+Sensor and speed selectors wrap and expose checkbox and radio semantics. Action labels can wrap.
 Existing action IDs, confirmations, request payloads and motion behavior are unchanged.
 
 Android Studio previews cover Controls, Developer and 1.5× text. A separately rendered vector
@@ -97,8 +101,12 @@ and words, kept across rotation as `encodeRunDraft` text, and sent by
 by side share one height (`ActionButtons`, `IntrinsicSize.Min`). `DevCancel`/`DevHoldStop` are never
 held back by a pending request and may replace an unfinished `DEV_*` request
 (`canReplaceOperatorCommand`). `requestFields` puts `sensors` only on `DEV_TEST_*` and `fast`
-only on the four nudges. A Developer request is `accepted` when the Pi took it; how it went is
-in `developerMessage`/`developerResult`. Phone arrows are Pi-timed 0.6 s nudges.
+only on the four tap nudges. A Developer request is `accepted` when the Pi took it; how it went is
+in `developerMessage`/`developerResult`. Tap nudges last 0.6 s. A held arrow renews one
+`commands/nudge` lease every 250 ms after each write completes. The phone uses a fixed absolute
+expiry for each write and clears its own session on release, cancellation, tab changes or pause.
+The Pi checks the expiry before forwarding the start or a KEEP packet. Higher RunStart values
+require the Pi's updated `runStartLimits` report and the matching bridge and executor builds.
 
 ## App-wide monitoring and floating navigation — 2026-11-17
 
@@ -117,8 +125,8 @@ existing current-time/network/auth checks; incoming reports and acknowledgements
 `stopButtonStates` maps operator snapshots to the existing stop-state rules and suppresses
 unchanged results. Only `FloatingOperatorDock` collects that projection. `GarbyNavHost` never
 collects full operator state, so ordinary map frames and clock ticks do not invalidate navigation.
-The overlay dock's measured height is supplied by `LocalFloatingDockInset`; GlassScaffold and
-the Controls frame add it to content padding while backgrounds fill the whole page. The dock's
+The overlay dock's measured height is supplied by `LocalFloatingDockInset`; GlassScaffold (the
+Controls frame is one too) adds it to content padding while backgrounds fill the whole page. The dock's
 outer box is transparent; only its rounded glass container and controls paint a background.
 The original red/rose palette and control command contracts are preserved.
 
@@ -169,12 +177,16 @@ clearance.
 
 ## Return workflow
 
-1. The return screen lists every condition and enables **Send back to base** only when all hold:
-   the Pi's `isReadyToReturn` is true **and**, when published, `robotState` is AT_DESTINATION; the
-   heartbeat is fresh; BLE and LiDAR are healthy; Firebase is connected; the phone has validated
-   internet; no earlier request is still waiting or returning. The Pi relays any fresh request,
-   and a request that reaches the executor mid-outbound latches a route fault, so this gate is
-   strict.
+1. Home enables **Return to Base** only when all hold: with robot software
+   `JANITOR-20261119` or later, the fresh operator mirror's `route.canReturn` (the Pi takes a
+   return from the executor's OUTBOUND COMPLETE and, since 2026-11-19 evening, from an idle robot
+   at the remembered Collection area, after an emergency stop, a release or a power cycle; it
+   refuses others before sending anything); with older robot software (no `route` object), the
+   Pi's `isReadyToReturn` **and**, when published, `robotState` AT_DESTINATION; the heartbeat is
+   fresh; BLE and LiDAR are healthy; Firebase is connected; the phone has validated internet; no
+   earlier request is still waiting or returning. **Go to the Collection area** (the manual
+   disposal request) additionally needs `route.canGo` (only from the remembered Base). Both show
+   the Pi's own reason (`goBlocked`, `returnBlocked`) when greyed.
 2. After the operator confirms, `requestReturn()` waits for the Firebase connection, purges stale
    writes, then **re-reads the server's status and the current command** and re-applies the same
    gate. A request that fails here is reported as "Nothing was sent".
@@ -194,7 +206,30 @@ clearance.
    `requestedAt` is server time. A newer request from anyone marks the tracked one as replaced.
 
 The obsolete `APP/isReadyToReset` flag is no longer read. A route fault or interrupted outbound
-requires supervised physical recovery, never another app request.
+requires supervised physical recovery, never another app request: after carrying GARBY, the
+Developer section's **Where GARBY is** sets the remembered place (`DEV_PLACE_BASE` /
+`DEV_PLACE_COLLECTION`), and **Test a route** runs A -> B or B -> A from a place it sets first
+(`DEV_ROUTE_TO_COLLECTION` / `DEV_ROUTE_TO_BASE`).
+
+## Home for janitors (2026-11-19 evening)
+
+The trip tracker shows the most recent route report and the last confirmed place from
+`operator.route.place` or the older status record. The next card offers the one action
+that fits the place (`ui/HomePresentation.kt`: Go at the Base, Return at the Collection area,
+Release stop while the emergency stop is on, wait while on the way, ask the supervisor when not
+known). Bin, air and the supervisor's system details follow.
+
+Since 2026-11-20 (owner) the **i** is at the top of Controls and opens **How to use GARBY**
+(`ui/GarbyGuideSheet.kt`, words in `ui/GarbyGuide.kt`): a full-screen page (`GlassFullScreenDialog`)
+with a heading per part, one card per step, numbered or bulleted short lines and a colour key.
+The Controls tab's Developer section opens with a password (`realtime/DeveloperLock.kt`, only its
+SHA-256 digest in the app; `OperatorViewModel.developerUnlocked`, open until the app is closed or
+Lock). It is a convenience lock: the database rules and the Pi still decide every request.
+
+Cards keep their size while their words change (owner, 2026-11-20): changing values sit in rows
+that are always shown with a fixed number of lines (`InfoLine(lines)`, `ReasonSlot`, the Home first
+card's two-line note, the Map's Held by / Zones / Walls), the Controls "Last request" box is always
+there, and a request in flight is shown by the pressed button's spinner, not by new text.
 
 ## Freshness and startup
 
@@ -244,10 +279,29 @@ for small-size legibility. The themed foreground uses the same silhouette. Regen
 vector from `design/garby_logo_source_2000x1467.webp` with
 `design/generate_launcher_mark.py` (Python + Pillow); the original artwork is unchanged.
 
-Every screen uses cached marble artwork, smoked fills, a subtle sheen and glass borders. Live
-backdrop blur and continuous decorative animations are removed on every device, including
-mid-range phones; no off-screen Haze source or blur layers are allocated. Dialogs use thick
-smoked glass over the system dim. Status colours always come with an icon or a word.
+Shared `glassSurface` samples the softly filtered marble in screen coordinates. A stronger
+magnification bends the image around the bevel on floating controls and overlays. The reduced
+profile uses the body sample and reflective rim on scrolling cards. Translucent tints and cool
+and rose reflections define the surface. Dialogs and Logs use denser glass for reading. Controls
+uses red, rose and amber section accents.
+The dock and Controls section picker share one selection capsule per tab group. Two spring
+positions let it stretch and settle between tabs, with both positions read in the draw phase.
+The Controls section picker stacks its tabs when the labels need more room. Circular press
+feedback stays inside each tab group. The incoming dock page slides in the direction of the
+selected tab, and capable devices also crossfade the pages.
+Status colours come with an icon or a word. Text uses the Android sans serif, and the GARBY
+wordmark keeps the bundled display face.
+
+All five tabs share one crimson marble backdrop. The visible image uses a 640 px sampling
+cap and cached shading. Its matching blur is a bundled 235 × 418 px WebP. Pane placement
+updates the texture offset in the draw phase as the content scrolls, including on older Android
+versions. Small dialogs can sample the activity's backdrop from their own window.
+The Logs pane uses dense white-accent glass to keep its white, amber and red lines readable.
+Its top bar has Copy (the shown lines, as plain
+text, through `LocalClipboard`) and Clear. Clear is local to the phone: `OperatorViewModel`
+keeps a `LogClearMark` (the Pi run's `launcher.startedAt` and the newest line number) and
+`linesAfterClear` hides lines up to it; a mark from another Pi run, or above every line
+received, hides nothing. Nothing is written to the database for either.
 
 Category dividers combine a stable icon/accent, a concise description and an independent
 status summary. `ui/DashboardIndicators.kt` derives summaries from fresh, valid readings and
@@ -285,9 +339,9 @@ trace is required before claiming the remaining lag resolved; historical results
 
 `performance/DevicePerformance.kt` selects a stable process-wide profile from Android's low-RAM
 flag, total RAM (up to 6 GiB), heap class (up to 192 MiB), or CPU count (up to four). No brand/model
-conditions are used. Both profiles avoid blur and continuous decorative effects. The reduced
-profile also uses immediate navigation/gauge updates and omits decorative glows/large shadows.
-Capable devices use short, finite transitions. Loading spinners still indicate active work.
+conditions are used. Both profiles draw the same glass texture and animate the dock selection.
+The reduced profile uses a short incoming tab slide and immediate gauge updates.
+Loading spinners still indicate active work.
 
 All app-owned background CPU work uses one shared `Dispatchers.Default.limitedParallelism`
 view: one worker at a time on reduced-effects devices, two otherwise. This does not resize the
@@ -298,12 +352,14 @@ dashboard and return workflow share connection/status listeners. The last subscr
 them; replay expires on stop, and errors still reach each consumer. Existing screen lifecycle
 and return-workflow subscription timeouts remain in force.
 
-Bundled artwork is decoded on that background dispatcher with power-of-two sampling. Reduced
-backgrounds have a maximum 1024 px dimension; their logo uses 512 px (1024 px on capable devices).
+Bundled artwork is decoded on that background dispatcher with power-of-two sampling. The
+glass backdrop limits the sampled dimension to 640 px and reuses a small blurred texture.
+The logo uses a 512 px limit on
+reduced-effects devices and 1024 px on capable devices.
 The shared decoded cache is
 byte-bounded (4 MiB reduced, 16 MiB otherwise), serialized against duplicate decodes, and cleared
-on memory pressure/background trim. Active images are never forcibly recycled. With the current
-artwork the sampled images use approximately one quarter of the original decoded pixel memory.
+on memory pressure/background trim. Active images are never forcibly recycled. At the new
+backdrop limit, the bundled 941 × 1672 px image samples to about 235 × 418 px.
 The control write, server readiness re-read and freshness deadlines are unchanged.
 
 The return ViewModel also moves its clock-driven readiness/progress combination upstream of
@@ -330,10 +386,12 @@ Firebase BoM 35.2.0, compileSdk 37.2, targetSdk 37, minSdk 26, Java 21. Android 
 changes (local-network permission, certificate transparency, background audio, widgets) do not
 affect this Firebase-only app.
 
-This checkout lives on a network share. `settings.gradle.kts` lets a machine keep build outputs
-on a local disk by setting an absolute `garby.buildRoot` in its own `local.properties`; without
-it outputs stay in `app/build`. Daemon memory is 3 GB heap / 1 GB metaspace so lint, R8 and tests
-fit in one run.
+For a checkout on a network share, the build machine can set an absolute `garby.buildRoot` in
+`local.properties` to put build outputs on its local disk. Gradle's project cache is a separate
+directory. Use `--project-cache-dir` to move that cache to local storage. The project disables
+the configuration cache by default because GVFS SMB can reject operations on
+`.gradle/configuration-cache/…/entry.bin`. Task-output caching remains enabled, and local builds
+can opt in with `--configuration-cache`. Daemon memory is 3 GB heap and 1 GB metaspace.
 
 The Android repository runs its own unit tests, assembly and lint. Optional interoperability
 checks in the separate robot repository can use an external app checkout. Here,

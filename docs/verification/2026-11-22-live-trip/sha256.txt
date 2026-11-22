@@ -1,0 +1,15 @@
+221415217a21d7b6cc6d18c8a1adb14f5d5330f62c1b27f66c6038b84d156afa  app/src/main/java/com/thesis/garby/MainDashboard.kt
+5db403a30be37c4e56025df101ca46e3d6884d829e9da0605b43edbeda5b28c6  app/src/main/java/com/thesis/garby/ControlsScreen.kt
+5e2c708ea4e20811a3bdf25c8641794a3420f8499318e3d61170ed77a8d579de  app/src/main/java/com/thesis/garby/ReturnScreen.kt
+ab4b7e45dfca248e3a5afe97a40a752e1628209a9ba889db352d7d3767c4c1af  app/src/main/java/com/thesis/garby/OperatorViewModel.kt
+2fad0cf3e448c01aa81632f3bb7ca417a5408b4ae65b37e9a5f3e5a6dec409f4  app/src/main/java/com/thesis/garby/realtime/OperatorDb.kt
+7913ecfc7f5e47e69491e17a6fefc3fc9712fd3b5b44b96090f814b7b24b4532  app/src/main/java/com/thesis/garby/realtime/OperatorModels.kt
+bbfbc507c1d61b3dc4221aa49bf7580e4de0433d8cd39fd63a2b3d9f2a3f0855  app/src/main/java/com/thesis/garby/realtime/TripProgress.kt
+341dfbc0f72686da0bd4b8b517ad65a1d9012ef2a54e95713a8de4e25b0a2943  app/src/main/java/com/thesis/garby/ui/HomePresentation.kt
+688ea3b74f5f44df09ebc3981a50cd49924e40ee7cfeb1e1dfdf77fa4086a6cc  app/src/main/java/com/thesis/garby/ui/GarbyGuide.kt
+168e7e0ee935b8ef43e2104e3feccd854bb9dcb9589e082c3773524a37c205b3  app/src/main/java/com/thesis/garby/ui/glass/GlassKit.kt
+8e56280ff7a7526bf8559d807401c2dd144677fed43db938235688aadea96cf7  app/src/main/java/com/thesis/garby/ui/glass/GlassVisuals.kt
+45300d4c2603bf7ef3787fb1402c3ced36ddfc526a84d5dae5cd30dd2eb9c98e  app/src/test/java/com/thesis/garby/ui/HomePresentationTest.kt
+bb325ce0b53cea20e5f24524c33f90f6f8286e2db9e81712ca744dfeced34a21  tools/static_quality_check.py
+1574aa3e25ef5e51bcfd2ac224a1a4bed0ad8a130afa96f3dbab1e6381075de4  README.md
+a46d65bf8c76b229bca18385e8f8a48cc8191ef0c300b633760de17c1c59eef4  SYSTEM_ARCHITECTURE.md

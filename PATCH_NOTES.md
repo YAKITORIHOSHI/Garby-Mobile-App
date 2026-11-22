@@ -1,5 +1,212 @@
 # GARBY Mobile App - Patch Notes
 
+## Frosted glass refresh — 2026-11-22
+
+- The dock and headers use brighter edge reflections over softened crimson marble. A single
+  selection capsule moves between dock tabs. Cards use quieter rims, with denser glass for
+  confirmations and Logs.
+- Controls uses the shared header and a segmented section picker. The emergency stop and
+  shutdown confirmation use red. Home's route marker uses the new glass material.
+- Screen text uses the system sans serif. The welcome wordmark keeps its display face.
+- Cached gradients and sampled artwork render the glass. The reduced-effects profile snaps the
+  dock selection into place and skips elevation.
+
+## Sensor checks as a list, buttons that look available — 2026-11-20
+
+Owner: rework "1. Sensors GARBY obeys during a test" as a list, and redesign buttons when they are
+available ("the Danger Buttons were not noticeable when available").
+- **1. Sensor checks during a test** (Developer): one row per sensor (LiDAR, Gyro (MPU), Sonar)
+  with an icon, what it does and a switch with ON/OFF; the whole row toggles. Green while the
+  check is on, amber while it is left out. The same sensor selection is sent as before.
+- **Available vs unavailable buttons** (all Controls tabs): an available button now glows in its
+  tab's colour (tinted fill, coloured rim and icon). An unavailable one is flat and dark with a
+  faint rim, dimmer text and the lock, with the reason underneath as before.
+- **Danger tab**: Reboot Raspberry Pi and Restart Pi and controllers are solid amber when
+  available, and Shut down Raspberry Pi is solid red. Each still asks first and still needs the
+  emergency stop.
+**Checked here**: `:app:testDebugUnitTest`, `:app:lintDebug` (no issues),
+`tools/static_quality_check.py` PASS. **Not yet seen on a phone.**
+
+## Contact Customer Support — 2026-11-20
+
+Owner: a customer service email, garby039@gmail.com, shown as **Contact Customer Support**. The
+button is on the **Start** screen under Connect and in **How to use GARBY** under Getting help (its
+own "Customer support" card before Got it). A tap opens the phone's email app: the default one at
+once, or Android's list of email apps if none is chosen. The new email is addressed to support
+with the subject "GARBY support". On a phone with no email app, the address is copied and a
+message says so. The address is in `ui/GarbySupport.kt`, the button in `ui/ContactSupportButton.kt`.
+**Checked here**: `GarbySupportTest` (2 tests) with the rest of `:app:testDebugUnitTest`, `:app:lintDebug`
+(no issues), `tools/static_quality_check.py` PASS. **Not yet tapped on a phone.**
+
+## Keyboard leaves the tabs below, the stop floats above it — 2026-11-20
+
+Owner (screenshot of Controls → Developer → RunStart "Steps" with the number pad open): the whole
+dock had been lifted above the keyboard. Now the **tabs stay on the bottom edge** under an open
+keyboard, and **EMERGENCY STOP floats alone just above the keyboard** in its own glass. As the
+keyboard closes, the stop rides back down and sits on top of the tabs in one dock again.
+While the keyboard is open, the page ends above the floating stop, so the field being typed in
+scrolls into view instead of hiding behind it. The dock ignores the keyboard
+(`ui/BottomBar.kt`: system bars and cutout only), and the activity uses `adjustResize`, so the window never
+pans. **Checked here**: `:app:testDebugUnitTest` and `:app:lintDebug` (no issues), `tools/static_quality_check.py`
+PASS. **Not yet seen on a phone.**
+
+## Guide page, Developer password, plain messages, cards that stay still — 2026-11-20 (not built yet)
+
+Owner's requests of 2026-11-20:
+- **Activity and Logs** have no back button any more (the dock and the phone's Back go between tabs).
+- **How to use GARBY** is a full page instead of a cramped dialog: a heading per part (Every day,
+  If something happens, Getting help), one card per step with an icon, numbered steps where the
+  order matters, short lines, the red STOP's three choices as labelled options, a colour key with
+  real colour dots and reminders in a note box. Its **i** moved from Home's top bar to the top of
+  Controls. Words in `ui/GarbyGuide.kt`, page in `ui/GarbyGuideSheet.kt`.
+- **Developer password** (the owner's, 2026-11-20): Controls → Developer shows a password box first; it stays
+  open until the app is closed or **Lock developer tools**. Only the SHA-256 digest is in the app
+  (`realtime/DeveloperLock.kt`). A convenience lock, not security: what a phone may ask GARBY is
+  still decided by the database rules and the Pi.
+- **Plain messages**: no more "approved phone ID", "operator list", "the owner adds it in the
+  Firebase console" or raw Firebase errors. Offline: "No internet connection. Connect this phone to
+  the internet, then press Connect." A phone not set up: "This phone cannot control GARBY yet …
+  Ask the supervisor to set it up." The phone's ID moved from Controls → System to Developer →
+  Developer access.
+- **Cards that stay still**: "GARBY now" always shows all its rows (Report, State, Emergency stop,
+  Route step, Held by, In view, Zones, Controllers) with fixed lines; Bench status likewise; the
+  "Last request" box is always at the top of Controls; reasons under buttons have a reserved slot
+  and the moment a request is in flight no longer adds text (the button's spinner shows it), so the
+  Developer pad no longer jumps when an arrow is pressed. The same on Home's first card and action
+  card, the Map's "In view" card and the Activity checklist. The Controls top-bar status is one line.
+- **Checked here**: 88 plain-Kotlin model tests (kotlinc 2.4.21, JUnit 4.13.2), among them the new
+  `GarbyGuideTest` and `DeveloperLockTest` (its own test word: the real password is in no file);
+  `tools/static_quality_check.py` PASS (52 Kotlin files);
+  the robot repository's contract test 21 OK. **Not built**: every Compose file is uncompiled here
+  (no Android SDK); build and lint on the Windows PC.
+
+## Janitor layout, place-aware Go and Return, Developer place and route tests — 2026-11-19 evening (not built yet)
+
+- **Where GARBY is** (owner: "if garby was on the disposal/collection area, the return to base was
+  not available yet the status says that garby was at collection area"): the robot software
+  `JANITOR-20261119` publishes `operator.route` (`realtime/RouteStatus.kt`): the remembered
+  place (kept through shutdown) and whether **Go to the Collection area** and **Return to Base**
+  may be asked for now, with plain reasons. Return to Base is now offered whenever GARBY is idle
+  at the Collection area, also after an emergency stop, a release or a power cycle; Go only from
+  the Base. Without the `route` object (older robot software) the old destination rule applies.
+- **Home for janitors**: "WHERE GARBY IS" and "WHAT IT IS DOING" in plain words on the first
+  card, then one main action for the place (Go / Return / Release stop / wait / ask the
+  supervisor) with its reason when greyed, then the bin and air, then "System details · for the
+  supervisor". The separate activity card is folded into the first card.
+- **i** at the end of the Home top bar: "How to use GARBY" (`ui/HomeInstructions.kt`, one file
+  to edit): the two places, sending GARBY, changing the bag with a shutdown, bringing it back,
+  the red STOP and its three choices, colours, waiting for a clear way, when to call the
+  supervisor.
+- **Controls**: "After the red STOP", "Sensors · for the supervisor"; Developer starts with
+  **Where GARBY is** (At the Base / At the Collection area, `DEV_PLACE_BASE`,
+  `DEV_PLACE_COLLECTION`: nothing moves) and **Test a route** (Base → Collection area /
+  Collection area → Base, `DEV_ROUTE_TO_COLLECTION`, `DEV_ROUTE_TO_BASE`: the Pi sets the start
+  place, then runs the whole route with every normal check). Place buttons need only the Pi;
+  route tests need the stop released.
+- The activity card recognises the Pi's new step text for every route turn (" · turn: only the
+  spin circle and moving objects hold it"); return check texts say "Collection area".
+- Firebase rules example: the four new actions in `commands/operator`. Publish them with the APK.
+- Done by Codex (the owner's chosen subagent) until its usage limit, finished and reviewed line by
+  line by Claude against the real signatures.
+- **Checked here**: 83 plain-Kotlin model tests compiled with kotlinc 2.4.21 and run with JUnit
+  4.13.2, among them the new `RouteStatusTest` (8) and `HomePresentationTest` (4).
+  `OperatorModelsTest` (its wire-name list now has the four actions), `RobotLocationTest` and
+  `DashboardIndicatorsTest` need Compose and did not run. `tools/static_quality_check.py` PASS
+  (2026-11-20; its Home confirmation markers now name "Go to the Collection area?" and "Return to
+  Base?" instead of the old "Start manual disposal?"). **Not built**: `:app:compileDebugKotlin`,
+  `:app:testDebugUnitTest` and `:app:lintDebug` are to do on the Windows PC; every Compose file
+  is uncompiled.
+
+## Route line direction and arrow, robot alerts — 2026-11-19 (not built yet)
+
+- **Home route line** (owner: "if it was going back the line should Collection point going to
+  Base and Base to Collection point, make the dot into arrow"): while GARBY returns, the line
+  reads **Collection point → Base**; otherwise **Base → Collection point**. A travelling robot is
+  an **arrow** pointing where it is going (`RouteTrack`, `ArrowMarkerShape`); parked at either end
+  it keeps the round GARBY marker, and a robot stopped mid-route without a known direction keeps
+  the round "!" marker. Reverse to start used to be drawn as "to base" always; it now follows the
+  Pi's route step (`reverseTowardBase`): an interrupted return drives back to the collection
+  point, an interrupted outbound back to base, and an unreported one is drawn without a direction.
+- **Alerts** (owner: "Add notification for Blocked, Reached Points, and Other important
+  matters"): `realtime/RobotAlerts.kt` decides them from the operator mirror and the Pi's
+  `status/lastArrival`; `notifications/RobotAlertWatcher.kt` posts them for as long as a user is
+  signed in, whichever screen is open, one slot per kind. **Blocked** (a route held 10 s, with
+  the Pi's reason and step; removed when it moves on), **Reached the collection point** / **Back
+  at base** (the executor's completed routes), **Back at the start** (reverse to start),
+  **On its way / Returning**, **Emergency stop on** (removed on release), **Route fault**,
+  **Controllers stopped reporting** (link down 10 s during a route), **Pi stopped reporting**
+  (no status for 30 s during a route, only while this phone is online). The first report after
+  the app starts or after a silent Pi only sets what is true now, so a Pi restart's own stop
+  latch is not announced. Android can still stop a backgrounded app; a closed app gets nothing
+  until a Pi-sent push exists.
+- The activity card still says **Turning** for the turn at the hallway centre: Pi
+  `PARKCLOSE-20261119` adds " · centre turn, ..." to that step's text.
+- **Not built or tested here** (no Android SDK on the Pi; the owner builds on Windows):
+  `RobotAlertsTest` (12 tests) and two new checks in `RobotLocationTest` / `RobotActivityTest`
+  are written but have not run; `:app:compileDebugKotlin`, `:app:testDebugUnitTest`,
+  `:app:lintDebug` and `tools/static_quality_check.py` are still to do.
+
+## Logs glass container, Copy and Clear, Controls on the marble — 2026-11-19
+
+- **Logs**: the lines now sit inside a white-accent liquid-glass container (owner: "add container
+  for the background of logs, make it white accent liquid glassmorphism"). The filter pills stay
+  above it and the note about the 200 lines below it; the lines scroll inside the glass and still
+  follow new lines unless scrolled up. Reduced-effects phones keep the frost and rim, without the
+  highlight and glow.
+- **Copy and Clear** in the Logs top bar (owner: "Add copy and clear logs on Logs TAB"). Copy puts
+  the lines on screen (after the filter) on the clipboard as plain text, oldest first; Android 13+
+  confirms it itself, older phones show "Copied N lines". Clear hides the lines received so far
+  **on this phone only**: nothing is written, the Pi's slots and its `~/garby-logs` file are
+  unchanged, new lines keep appearing, and "N earlier lines cleared on this phone · Show" brings
+  them back. A clear belongs to one Pi run (`launcher.startedAt` plus the line number); after a Pi
+  restart the numbering starts again, so an old clear hides nothing. It lasts until the app closes.
+- **Controls** uses the same marble backdrop as Home, Map, Activity and Logs (owner: "the control
+  background was different ... make the default ... the original marble"), through the shared
+  `GlassScaffold`. Its red/rose panels, sections and commands are unchanged.
+- Checked on Windows with the Android SDK: `:app:compileDebugKotlin` with no Kotlin warnings,
+  `:app:testDebugUnitTest` 113 tests passed (3 new in `PartsAndLogsTest` for Clear and Copy),
+  `:app:lintDebug` "No issues found", Gradle `--warning-mode all` printed no deprecations;
+  `tools/static_quality_check.py` PASS. Not yet seen on a phone.
+
+## General status, Logs tab, map in the middle — 2026-11-19
+
+- **Activity → General status** (owner: "on Activity TAB please add a section at the bottom for
+  the general status ... and remove the others that may cause redundancy"): RasPi (LiDAR, level
+  and gas sensor) and MCU (SIM module, MPU, motor drivers, load cell), each with the Pi's state
+  and words from the operator mirror's `parts`; a stale mirror shows "Last known: ..." as
+  Unknown, and the MCU group says when the Bluetooth link is down. Home's Robot link, LiDAR and
+  Sensor board tiles were removed as duplicates. Display only.
+- **Logs tab**: the Pi's newest 200 lines, All / Warnings / Errors, following new lines unless
+  scrolled up. Leased like the map (`commands/logs`, every 20 s while open).
+- **Dock order**: Home · Controls · Map · Activity · Logs (owner: "the map tab was on the
+  center"). Tab labels use the small label size so five fit on a narrow phone.
+- Needs robot software `STATUS-20261119` (Pi) for both, executor `STATUS-20261119` for the SIM
+  module and load cell rows, and the updated example rules (`commands/logs`, `logs`).
+- Checked: `tools/static_quality_check.py` PASS. `RobotParts.kt`, `PiLog.kt`, `PiHealth.kt`,
+  `OperatorModels.kt` and the new `PartsAndLogsTest` compiled with Kotlin 2.4.21 on the Pi and
+  the 5 tests pass. The Compose screens (`LogsScreen`, the Activity section, the dock) were not
+  compiled: there is no Android SDK on the Pi. Build and run the unit tests before installing.
+
+## Danger section on the Controls screen — 2026-11-18
+
+- A third section, **Danger** (amber), beside Controls and Developer (owner: "Danger TAB:
+  ShutDown RasPi and Reboot RasPi -> 'sudo systemctl'", "Move the reset MCU on the danger TAB").
+  It holds **Reboot Raspberry Pi** (`PI_REBOOT`), **Shut down Raspberry Pi** (`PI_SHUTDOWN`) and
+  **Restart Pi and controllers** (`REBOOT`, moved from Controls → System).
+- They are offered when the Pi says so (`canPowerPi`): the emergency stop on, confirmed by the
+  controllers while they are connected; without a controller link the Pi latches the stop
+  itself, so these two do not need the link. Older robot software without the field never
+  offers them and says to update it.
+- Each asks first. The Reboot question says whether the robot software starts again by itself
+  (`launcher.bootStart`); Shut down says to wait about 20 s before switching the power off.
+  A panel shows the stop, the controller link, startup at boot, the software and the Pi's message.
+- Needs robot software `DANGER-20261118` and the updated example rules (two new actions). The
+  Pi side, `sudo` rule and boot startup are in the robot repository,
+  `docs/danger-tab-startup-2026-11-18.md`.
+- Checked: `tools/static_quality_check.py` PASS; wire names, the Pi's action lists and the rules
+  regex compared by script. Not compiled or unit-tested here (no JDK on the Pi): build and run
+  `OperatorModelsTest` before release.
+
 ## Every Controls-tab control checked against the Pi — 2026-11-18
 
 - Each control was traced to the Pi function its request reaches and now behaves as the Pi

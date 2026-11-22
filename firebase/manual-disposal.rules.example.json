@@ -43,7 +43,7 @@
               ".validate": "newData.isString() && newData.val() === auth.uid"
             },
             "action": {
-              ".validate": "newData.isString() && newData.val().matches(/^(ESTOP|RELEASE|CONTINUE|REVERSE|SONAR_ON|SONAR_OFF|FRONT_READONLY_ON|FRONT_READONLY_OFF|BACK_READONLY_ON|BACK_READONLY_OFF|SIDE_READONLY_ON|SIDE_READONLY_OFF|REBOOT|DEV_TEST_(F|B|L|R|L90|R90|M1|M2|I)|DEV_CANCEL|DEV_RUN_(START|CONTINUE|UNDO|CLEAR)|DEV_HOLD_(W|S|A|D|STOP))$/)"
+              ".validate": "newData.isString() && newData.val().matches(/^(ESTOP|RELEASE|CONTINUE|REVERSE|SONAR_ON|SONAR_OFF|FRONT_READONLY_ON|FRONT_READONLY_OFF|BACK_READONLY_ON|BACK_READONLY_OFF|SIDE_READONLY_ON|SIDE_READONLY_OFF|REBOOT|PI_REBOOT|PI_SHUTDOWN|DEV_TEST_(F|B|L|R|L90|R90|M1|M2|I)|DEV_CANCEL|DEV_RUN_(START|CONTINUE|UNDO|CLEAR)|DEV_HOLD_(W|S|A|D|STOP)|DEV_PLACE_(BASE|COLLECTION)|DEV_ROUTE_TO_(COLLECTION|BASE))$/)"
             },
             "status": {
               ".validate": "newData.val() === 'pending'"
@@ -55,19 +55,59 @@
               ".validate": "newData.isBoolean() && newData.parent().child('action').val().matches(/^DEV_HOLD_[WSAD]$/)"
             },
             "program": {
-              ".validate": "newData.isString() && newData.val().length <= 160 && newData.val().matches(/^[FBLRC][1-9][0-9]{0,5}(,[FBLRC][1-9][0-9]{0,5}){0,19}$/) && newData.parent().child('action').val() === 'DEV_RUN_START'"
+              ".validate": "newData.isString() && newData.val().length <= 160 && newData.val().matches(/^[FBLRC]([1-9][0-9]{0,4}|[1-5][0-9]{5}|6[0-4][0-9]{4}|650000)(,[FBLRC]([1-9][0-9]{0,4}|[1-5][0-9]{5}|6[0-4][0-9]{4}|650000)){0,19}$/) && newData.parent().child('action').val() === 'DEV_RUN_START'"
             },
             "speed": {
-              ".validate": "newData.isNumber() && newData.val() >= 2351 && newData.val() <= 8000 && newData.parent().child('action').val() === 'DEV_RUN_START'"
+              ".validate": "newData.isNumber() && newData.val() >= 2351 && newData.val() <= 10000 && newData.parent().child('action').val() === 'DEV_RUN_START'"
             },
             "accel": {
-              ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 20000 && newData.parent().child('action').val() === 'DEV_RUN_START'"
+              ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 8500 && newData.parent().child('action').val() === 'DEV_RUN_START'"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "nudge": {
+            ".read": "auth != null && root.child('operators').child(auth.uid).val() === true",
+            ".write": "auth != null && root.child('operators').child(auth.uid).val() === true && ((!newData.exists() && data.child('by').val() === auth.uid) || (newData.exists() && newData.child('by').val() === auth.uid && (((!data.exists() || data.child('expiresAt').val() <= now) && newData.child('startedAt').val() >= now - 1500) || (data.child('expiresAt').val() > now && data.child('by').val() === auth.uid && newData.child('sessionId').val() === data.child('sessionId').val() && newData.child('direction').val() === data.child('direction').val() && newData.child('fast').val() === data.child('fast').val() && newData.child('startedAt').val() === data.child('startedAt').val() && newData.child('expiresAt').val() > data.child('expiresAt').val()))))",
+            ".validate": "newData.hasChildren(['sessionId', 'by', 'direction', 'fast', 'startedAt', 'expiresAt'])",
+            "sessionId": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{32}$/)"
+            },
+            "by": {
+              ".validate": "newData.isString() && newData.val() === auth.uid"
+            },
+            "direction": {
+              ".validate": "newData.isString() && newData.val().matches(/^[WSAD]$/)"
+            },
+            "fast": {
+              ".validate": "newData.isBoolean()"
+            },
+            "startedAt": {
+              ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 250 && newData.val() < newData.parent().child('expiresAt').val()"
+            },
+            "expiresAt": {
+              ".validate": "newData.isNumber() && newData.val() > now && newData.val() <= now + 1750"
             },
             "$other": {
               ".validate": false
             }
           },
           "map": {
+            ".read": "auth != null",
+            ".write": "auth != null && root.child('operators').child(auth.uid).val() === true",
+            ".validate": "newData.hasChildren(['leaseAt', 'by'])",
+            "leaseAt": {
+              ".validate": "newData.isNumber() && newData.val() === now"
+            },
+            "by": {
+              ".validate": "newData.isString() && newData.val() === auth.uid"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "logs": {
             ".read": "auth != null",
             ".write": "auth != null && root.child('operators').child(auth.uid).val() === true",
             ".validate": "newData.hasChildren(['leaseAt', 'by'])",
@@ -91,6 +131,10 @@
             ".read": "auth != null",
             ".write": false
           }
+        },
+        "logs": {
+          ".read": "auth != null && root.child('operators').child(auth.uid).val() === true",
+          ".write": false
         }
       }
     },

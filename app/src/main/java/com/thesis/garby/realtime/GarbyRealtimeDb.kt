@@ -599,10 +599,12 @@ object GarbyRealtimeDb {
                 val statusSnapshot = database.getReference("devices/$deviceId/status").get().await()
                 val ref = database.getReference("devices/$deviceId/commands/dispose")
                 val current = extractDisposalCommand(ref.get().await())
+                val operator = OperatorDb.extractStatus(database.getReference("devices/$deviceId/operator").get().await())
                 val block = disposalBlockReason(
                     extractDeviceStatus(null, statusSnapshot), true,
                     NetworkConnectivityManager.isNetworkConnected(),
-                    DisposalUiState(command = current, loaded = true), System.currentTimeMillis()
+                    DisposalUiState(command = current, loaded = true), System.currentTimeMillis(),
+                    operator = operator
                 )
                 if (block != null) return@withTimeout DisposalSubmission.NotSent("$block Nothing was sent.")
                 val expectedId = current?.requestId
@@ -685,11 +687,12 @@ object GarbyRealtimeDb {
             database.purgeOutstandingWrites()
 
             val resetRef = database.getReference("devices/$deviceId/commands/reset")
-            val (status, current) = withTimeout(RtdbConstants.WRITE_TIMEOUT_MS.milliseconds) {
+            val (status, current, operator) = withTimeout(RtdbConstants.WRITE_TIMEOUT_MS.milliseconds) {
                 val deviceSnapshot = database.getReference("devices/$deviceId/status").get().await()
                 val legacySnapshot = database.getReference("RASPI/STATES").get().await()
                 val commandSnapshot = resetRef.get().await()
-                extractDeviceStatus(legacySnapshot, deviceSnapshot) to extractReturnCommand(commandSnapshot)
+                val operator = OperatorDb.extractStatus(database.getReference("devices/$deviceId/operator").get().await())
+                Triple(extractDeviceStatus(legacySnapshot, deviceSnapshot), extractReturnCommand(commandSnapshot), operator)
             }
 
             val serverNow = serverNowMs()
@@ -699,10 +702,12 @@ object GarbyRealtimeDb {
                 cloudConnected = true,
                 internetAvailable = true,
                 returnInFlight = inFlight,
-                nowMs = System.currentTimeMillis()
+                nowMs = System.currentTimeMillis(),
+                operator = operator
             )
             readiness.firstUnmet?.let { unmet ->
-                return ReturnSubmission.NotSent(notReadyMessage(unmet, status))
+                return ReturnSubmission.NotSent(readiness.blockedReason?.let { "$it Nothing was sent." }
+                    ?: notReadyMessage(unmet, status))
             }
 
             val previousRequestedAt = current?.requestedAtMs ?: 0L
@@ -734,9 +739,9 @@ object GarbyRealtimeDb {
             database.purgeOutstandingWrites()
             Log.w(TAG, "Return request timed out", error)
             return if (writeAttempted) {
-                ReturnSubmission.Unconfirmed("Firebase did not confirm the request in time.")
+                ReturnSubmission.Unconfirmed("Sent, but not confirmed in time. Check Home before trying again.")
             } else {
-                ReturnSubmission.NotSent("Firebase did not respond in time. Nothing was sent.")
+                ReturnSubmission.NotSent("No answer in time. Check the internet connection. Nothing was sent.")
             }
         } catch (error: CancellationException) {
             database.purgeOutstandingWrites()
@@ -745,7 +750,7 @@ object GarbyRealtimeDb {
             database.purgeOutstandingWrites()
             Log.w(TAG, "Return request failed", error)
             return if (writeAttempted) {
-                ReturnSubmission.Unconfirmed("Firebase did not confirm the request.")
+                ReturnSubmission.Unconfirmed("Sent, but not confirmed. Check Home before trying again.")
             } else {
                 ReturnSubmission.NotSent("The request could not be prepared. Nothing was sent.")
             }
@@ -764,7 +769,7 @@ object GarbyRealtimeDb {
         ReturnCheck.RobotOnline -> "GARBY's Pi heartbeat is stale."
         ReturnCheck.BleLink -> "The Pi has lost its BLE link to the robot."
         ReturnCheck.Lidar -> "The Pi does not report healthy LiDAR scans."
-        ReturnCheck.Cloud -> "Firebase is not connected."
+        ReturnCheck.Cloud -> "This phone is not connected to GARBY online."
         ReturnCheck.Internet -> "This phone has no validated internet connection."
         ReturnCheck.NoReturnInFlight -> "Another return request is still in progress."
     } + " Nothing was sent."

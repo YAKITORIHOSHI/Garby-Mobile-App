@@ -7,9 +7,12 @@ import android.util.LruCache
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalResources
 import com.thesis.garby.performance.DevicePerformance
 import com.thesis.garby.performance.GarbyDispatchers
@@ -33,17 +36,9 @@ internal object ResourceBitmaps {
         withContext(GarbyDispatchers.background) {
             decodeMutex.withLock {
                 val key = Key(id, maxDimensionPx)
-                val bitmap = cache.get(key) ?: run {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeResource(resources, id, bounds)
-                    val options = BitmapFactory.Options().apply {
-                        inScaled = false // This loader is for the bundled drawable-nodpi artwork.
-                        inSampleSize = bitmapSampleSize(bounds.outWidth, bounds.outHeight, maxDimensionPx)
-                    }
-                    checkNotNull(BitmapFactory.decodeResource(resources, id, options)).also {
-                        it.prepareToDraw()
-                        cache.put(key, it)
-                    }
+                val bitmap = cache.get(key) ?: decodeSampledBitmap(resources, id, maxDimensionPx).also {
+                    it.prepareToDraw()
+                    cache.put(key, it)
                 }
                 bitmap.asImageBitmap()
             }
@@ -52,9 +47,25 @@ internal object ResourceBitmaps {
     fun clear() = cache.evictAll()
 }
 
+private fun decodeSampledBitmap(resources: Resources, @DrawableRes id: Int, maxDimensionPx: Int): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeResource(resources, id, bounds)
+    val options = BitmapFactory.Options().apply {
+        inScaled = false // Bundled drawable-nodpi artwork uses its original pixel density.
+        inSampleSize = bitmapSampleSize(bounds.outWidth, bounds.outHeight, maxDimensionPx)
+    }
+    return checkNotNull(BitmapFactory.decodeResource(resources, id, options))
+}
+
 @Composable
 internal fun rememberResourceBitmap(@DrawableRes id: Int, maxDimensionPx: Int): State<ImageBitmap?> {
     val resources = LocalResources.current
+    if (LocalInspectionMode.current) {
+        // Static Compose previews can finish before the background decode completes.
+        return remember(resources, id, maxDimensionPx) {
+            mutableStateOf(decodeSampledBitmap(resources, id, maxDimensionPx).asImageBitmap())
+        }
+    }
     return produceState<ImageBitmap?>(null, resources, id, maxDimensionPx) {
         value = ResourceBitmaps.load(resources, id, maxDimensionPx)
     }

@@ -13,8 +13,10 @@ data class RobotActivityState(
     val routeLeg: String = ""
 )
 
-// station_mode.RouteLeg.describe() supplies this field; missing/expired legs are empty.
-private val turnLeg = Regex("^(?:Outbound|Return) step [1-9][0-9]* of [1-9][0-9]*: (left|right) turn(?: \\(way back\\))?(?: · station step, station walls ignored)?$")
+// station_mode.RouteLeg.describe() supplies this field; missing/expired legs are empty. Since
+// 2026-11-19 the turn at the hallway centre adds " · centre turn, ..." after the step, and since
+// that evening every route turn adds " · turn: only the spin circle and moving objects hold it".
+private val turnLeg = Regex("^(?:Outbound|Return) step [1-9][0-9]* of [1-9][0-9]*: (left|right) turn(?: \\(way back\\))?(?: · station step, station walls ignored)?(?: · centre turn, only the spin circle and moving objects hold it| · turn: only the spin circle and moving objects hold it)?$")
 
 /** Display only. Unknown/stale telemetry cannot become a live running or idle indication. */
 fun resolveRobotActivity(
@@ -37,7 +39,7 @@ fun resolveRobotActivity(
     val robotState = RobotState.fromWire(status.robotState)
     return when (robotState) {
         RobotState.Idle -> RobotActivityState(RobotActivity.Idle, "GARBY reports idle; its location is shown separately.")
-        RobotState.AtDestination -> RobotActivityState(RobotActivity.Parked, "The outbound route is complete at the disposal area.")
+        RobotState.AtDestination -> RobotActivityState(RobotActivity.Parked, "GARBY has arrived at the Collection area.")
         RobotState.Fault -> RobotActivityState(RobotActivity.Fault, "GARBY reports a route fault. Check the robot.")
         RobotState.Outbound, RobotState.Returning, RobotState.Reversing -> {
             val leg = status.routeLeg.trim()
@@ -46,6 +48,9 @@ fun resolveRobotActivity(
                 // This particular Pi message reports a parking correction, not a hold.
                 hold == "Parking: aligning square to the rear wall" ->
                     RobotActivityState(RobotActivity.Turning, hold, leg)
+                // Pi PARKCLOSE-20261119: the measured creep to the parking wall, moving.
+                hold == "Parking: closing in on the wall" ->
+                    RobotActivityState(RobotActivity.Running, hold, leg)
                 hold.isNotEmpty() -> RobotActivityState(RobotActivity.Blocked, hold, leg)
                 turnLeg.matches(leg) ->
                     RobotActivityState(RobotActivity.Turning, "Executing the reported turn step.", leg)

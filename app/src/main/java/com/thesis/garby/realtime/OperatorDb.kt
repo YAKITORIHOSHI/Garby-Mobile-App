@@ -16,6 +16,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -51,11 +53,14 @@ enum class MapLease { Held, NotAnOperator, Failed }
 object OperatorDb {
     private const val TAG = "GarbyOperator"
     private val validDeviceId = Regex("^[A-Za-z0-9_-]{1,64}$")
+    private val monitoringScope by lazy { CoroutineScope(SupervisorJob() + GarbyDispatchers.background) }
+    private val sharedOperatorStatus by lazy {
+        observeOperatorStatus(RtdbConstants.DEFAULT_DEVICE_ID).shareWhileObserved(monitoringScope)
+    }
 
     /** The database rules accept requests and map leases only from listed accounts. */
     const val NOT_AN_OPERATOR =
-        "This phone is not on GARBY's operator list. Nothing was sent. Its ID is at the bottom " +
-            "of Controls; the owner adds it in the Firebase console."
+        "This phone cannot control GARBY yet. Nothing was sent. Ask the supervisor to set it up."
 
     private val database by lazy {
         try {
@@ -96,8 +101,12 @@ object OperatorDb {
     /** The Pi's mirror of its Controls tab; null until the Pi has written one. */
     fun operatorStatus(deviceId: String = RtdbConstants.DEFAULT_DEVICE_ID): Flow<OperatorStatus?> {
         requireValid(deviceId)
+        return if (deviceId == RtdbConstants.DEFAULT_DEVICE_ID) sharedOperatorStatus else observeOperatorStatus(deviceId)
+    }
+
+    private fun observeOperatorStatus(deviceId: String): Flow<OperatorStatus?> {
         return snapshots("devices/$deviceId/operator").map { extractStatus(it) }
-            .conflate().flowOn(GarbyDispatchers.background)
+            .distinctUntilChanged().conflate().flowOn(GarbyDispatchers.background)
     }
 
     internal fun extractStatus(snapshot: DataSnapshot): OperatorStatus? {
@@ -115,6 +124,7 @@ object OperatorDb {
             canContinue = snapshot.bool("canContinue") ?: false,
             canReverse = snapshot.bool("canReverse") ?: false,
             canReset = snapshot.bool("canReset") ?: false,
+            canPowerPi = snapshot.bool("canPowerPi"),
             message = snapshot.string("message").orEmpty(),
             robotState = snapshot.string("robotState").orEmpty(),
             frontReadOnly = snapshot.bool("frontReadOnly") ?: false,
@@ -134,7 +144,13 @@ object OperatorDb {
             developerRun = extractRun(snapshot.child("developerRun")),
             launcherMode = launcher.string("mode").orEmpty(),
             launcherStartedAtMs = launcher.long("startedAt") ?: 0L,
-            software = launcher.string("software").orEmpty()
+            software = launcher.string("software").orEmpty(),
+            bootStart = launcher.bool("bootStart"),
+            parts = parseParts(snapshot.child("parts").value),
+            route = parseRouteStatus(snapshot.child("route").value),
+            trip = parseTripProgress(snapshot.child("trip").value),
+            phoneNudgeHold = snapshot.bool("phoneNudgeHold") == true,
+            runStartLimits = snapshot.long("runStartLimits")?.toInt() ?: 1
         )
     }
 
@@ -209,31 +225,45 @@ object OperatorDb {
         )
     }
 
+    /** The Pi's log lines (Logs tab), oldest first; written only while a lease is held. */
+    fun logLines(deviceId: String = RtdbConstants.DEFAULT_DEVICE_ID): Flow<List<LogLine>> {
+        requireValid(deviceId)
+        return snapshots("devices/$deviceId/logs/lines").map { parseLogLines(it.value) }
+            .conflate().flowOn(GarbyDispatchers.background)
+    }
+
     /**
      * Tell the Pi somebody is watching the map. Failure only means no frames arrive, and a write
      * that times out never ends the caller's renewal loop.
      */
-    suspend fun renewMapLease(deviceId: String, uid: String): MapLease {
+    suspend fun renewMapLease(deviceId: String, uid: String): MapLease =
+        renewLease(deviceId, "map", uid)
+
+    /** The same for the Logs tab: the Pi writes its log only while this lease is fresh. */
+    suspend fun renewLogLease(deviceId: String, uid: String): MapLease =
+        renewLease(deviceId, "logs", uid)
+
+    private suspend fun renewLease(deviceId: String, name: String, uid: String): MapLease {
         requireValid(deviceId)
         return try {
             withTimeout(RtdbConstants.WRITE_TIMEOUT_MS.milliseconds) {
                 suspendCancellableCoroutine<MapLease> { continuation ->
-                    database.getReference("devices/$deviceId/commands/map").setValue(
+                    database.getReference("devices/$deviceId/commands/$name").setValue(
                         mapOf("leaseAt" to ServerValue.TIMESTAMP, "by" to uid),
                         DatabaseReference.CompletionListener { error, _ ->
-                            if (error != null) Log.w(TAG, "Map lease not renewed: ${error.message}")
+                            if (error != null) Log.w(TAG, "Lease $name not renewed: ${error.message}")
                             if (continuation.isActive) continuation.resume(leaseOutcome(error))
                         }
                     )
                 }
             }
         } catch (_: TimeoutCancellationException) {
-            Log.w(TAG, "Map lease not confirmed in time")
+            Log.w(TAG, "Lease $name not confirmed in time")
             MapLease.Failed
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            Log.w(TAG, "Map lease not renewed", error)
+            Log.w(TAG, "Lease $name not renewed", error)
             MapLease.Failed
         }
     }
@@ -251,6 +281,46 @@ object OperatorDb {
     /** Bench tests and nudges: no RunStart list. */
     suspend fun send(deviceId: String, uid: String, action: OperatorAction, sensors: Int?, fast: Boolean?): OperatorSubmission =
         send(deviceId, uid, action, sensors, fast, run = null)
+
+    internal suspend fun writeNudgeLease(deviceId: String, lease: PhoneNudgeLease, update: NudgeLeaseUpdate): Boolean {
+        requireValid(deviceId)
+        val expiresAt = GarbyRealtimeDb.serverNowMs() + OperatorLimits.PHONE_NUDGE_LEASE_MS
+        val ref = database.getReference("devices/$deviceId/commands/nudge")
+        return withTimeoutOrNull(1000L) {
+            suspendCancellableCoroutine { continuation ->
+                ref.runTransaction(object : Transaction.Handler {
+                    override fun doTransaction(data: MutableData): Transaction.Result {
+                        if (!continuation.isActive) return Transaction.abort()
+                        val now = GarbyRealtimeDb.serverNowMs()
+                        val live = ((data.child("expiresAt").value as? Number)?.toLong() ?: 0L) > now
+                        val ours = data.child("sessionId").value == lease.sessionId && data.child("by").value == lease.uid
+                        data.value = when (update) {
+                            NudgeLeaseUpdate.Start -> {
+                                if (live || now >= expiresAt) return Transaction.abort()
+                                mapOf("sessionId" to lease.sessionId, "by" to lease.uid,
+                                    "direction" to lease.action.wire.takeLast(1), "fast" to lease.fast,
+                                    "startedAt" to lease.startedAtMs, "expiresAt" to expiresAt)
+                            }
+                            NudgeLeaseUpdate.Renew -> {
+                                if (!ours || !live || now >= expiresAt) return Transaction.abort()
+                                data.child("expiresAt").value = expiresAt
+                                return Transaction.success(data)
+                            }
+                            NudgeLeaseUpdate.Release -> {
+                                if (!ours) return Transaction.abort()
+                                null
+                            }
+                        }
+                        return Transaction.success(data)
+                    }
+
+                    override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+                        if (continuation.isActive) continuation.resume(error == null && committed)
+                    }
+                }, false)
+            }
+        } ?: false
+    }
 
     /**
      * Write one operator request. The transaction refuses to overwrite a request the Pi is still

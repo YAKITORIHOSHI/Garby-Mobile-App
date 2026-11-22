@@ -36,7 +36,7 @@ class AuthViewModel : ViewModel() {
     private companion object {
         const val TAG = "AuthViewModel"
         const val SIGN_IN_TIMEOUT_MS = 15_000L
-        const val OFFLINE_MESSAGE = "Internet connection lost. Your approved phone ID is kept. Reconnect to the internet, then press Connect."
+        const val OFFLINE_MESSAGE = "No internet connection. Connect this phone to the internet, then press Connect."
     }
 
     private val firebaseAuth = FirebaseAuth.getInstance()
@@ -147,22 +147,24 @@ class AuthViewModel : ViewModel() {
                 GarbyRealtimeDb.prewarm()
                 authenticated = firebaseAuth.currentUser != null
             } catch (_: TimeoutCancellationException) {
-                _signInError.value = "Firebase connection timed out. Check internet and try again."
+                _signInError.value = "Could not connect in time. Check the internet connection and try again."
                 authenticated = false
             } catch (e: CancellationException) {
                 throw e
             } catch (_: FirebaseAuthInvalidUserException) {
-                _signInError.value = "Firebase user is disabled or no longer exists."
+                _signInError.value = "This phone can no longer connect to GARBY. Ask the supervisor."
                 authenticated = false
             } catch (_: FirebaseAuthInvalidCredentialsException) {
-                _signInError.value = "Firebase credentials were rejected."
+                _signInError.value = "This phone could not connect to GARBY. Ask the supervisor."
                 authenticated = false
             } catch (e: FirebaseAuthException) {
-                _signInError.value = e.message ?: "Firebase authentication failed."
+                // The service's own wording is for the log, not for the person holding the phone.
+                Log.w(TAG, "Sign-in refused: ${e.errorCode}: ${e.message}")
+                _signInError.value = "Could not connect to GARBY. Try again; if it keeps happening, ask the supervisor."
                 authenticated = false
             } catch (e: Exception) {
                 Log.w(TAG, "Sign-in warm-up error: ${e.message}")
-                _signInError.value = "Sign-in failed. Check internet and Firebase access."
+                _signInError.value = "Could not connect. Check the internet connection and try again."
                 authenticated = false
             } finally {
                 withContext(Dispatchers.Main) {

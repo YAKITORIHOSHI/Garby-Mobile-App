@@ -19,7 +19,7 @@ android {
         // Android 17 target-only changes (local network permission, certificate transparency,
         // background audio, widgets, RFCOMM reads) do not touch this Firebase-only app.
         targetSdk = 37
-        versionCode = 8
+        versionCode = 9
         versionName = "Most Latest · Developer Controls"
     }
 
@@ -48,6 +48,7 @@ android {
             isShrinkResources = true
             // No app-specific keep rules are needed; each library ships its own consumer rules.
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.getByName("debug")
             if (garbyKeystore != null) signingConfig = signingConfigs.getByName("garby")
         }
         create("benchmark") {

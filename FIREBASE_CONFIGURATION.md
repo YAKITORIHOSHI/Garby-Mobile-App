@@ -32,6 +32,9 @@ backend. Backend implementation and optional cross-repository contract checks be
 | `devices/garby-bin-01/operator` | The Pi's mirror of its Controls tab: confirmed stop state, what is allowed, sonar, read-only, hold reason, route step, `updatedAt` |
 | `devices/garby-bin-01/commands/operator` | The latest operator request and the Pi's outcome (`claimed`, `accepted`, `failed`, `unconfirmed`, `reason`) |
 | `devices/garby-bin-01/map/frame` | One LiDAR frame (360 distances, markers, zones), only while a phone holds the map lease |
+| `devices/garby-bin-01/operator/route` | Where GARBY is and which route may start (robot software `JANITOR-20261119`): `place` (`POINT_A` Base, `POINT_B` Collection area, `IN_TRANSIT`, `UNKNOWN`), `placeName`, `placeSource`, `placeAt`, `canGo`/`goBlocked`, `canReturn`/`returnBlocked`, `canSetPlace`/`setPlaceBlocked`. Request gating only; absent on older robot software |
+| `devices/garby-bin-01/operator/parts` | The Activity tab's general status: `pi/{lidar,sensors}`, `mcu/{link,sim,mpu,motors,loadCell}`, each `{state: ok\|caution\|fault\|unknown, detail}` (robot software `STATUS-20261119`) |
+| `devices/garby-bin-01/logs/lines/0..199` | The Pi's newest log lines `{seq, level: I\|W\|E, text}`, only while a phone holds the log lease |
 
 ## What the app writes
 
@@ -41,6 +44,7 @@ backend. Backend implementation and optional cross-repository contract checks be
 | `devices/garby-bin-01/commands/dispose` | One confirmed transaction: `version: 1`, random 32-hex `requestId`, server `requestedAt`, authenticated UID `requestedBy`, `status: pending`; refuses replacing unresolved requests |
 | `devices/garby-bin-01/commands/operator` | One operator action in a transaction: `version: 1`, random 32-hex `requestId`, server `requestedAt`, `requestedBy`, `action`, `status: pending`. It never replaces a request the Pi is still handling, except with an emergency stop |
 | `devices/garby-bin-01/commands/map` | `{leaseAt: server time, by: uid}` every 20 s while the Map tab is open |
+| `devices/garby-bin-01/commands/logs` | `{leaseAt: server time, by: uid}` every 20 s while the Logs tab is open |
 | `devices/garby-bin-01/fcmInstallationId`, `fcmInstallationIdUpdatedAt` | After sign-in: the Firebase Installation ID used by FCM |
 
 The app no longer writes `APP/fcmToken`, `devices/<id>/fcmToken` or `RASPI/fcmToken` (FCM
@@ -101,26 +105,44 @@ one START. A restart only queries the controller ID recorded in the claim. A mat
 ACK means `accepted`, not arrival; after 15 seconds without confirmation the claim becomes
 `unconfirmed`. Return requests retain their separate path and behavior.
 
+## Logs lease — 2026-11-19
+
+`commands/logs` follows the map lease's rule (operators only, `leaseAt` = server `now`, `by` =
+caller). `logs` is read-only and readable by operators only: the log can name ports, Bluetooth
+addresses and request IDs. Publish the updated example rules before using the Logs tab; until
+then the lease is refused and the tab says this phone is not an operator.
+
 ## Operator control rules — 2026-11-15
 
 Sign-in is anonymous, and the APK is public. Without an allow-list anyone who installs the app
 could stop, release or restart the robot. `firebase/manual-disposal.rules.example.json` therefore
 allows writes to `commands/operator` and `commands/map` only when
 `operators/<uid>` is `true`, validates every field of a request (the action must be one of the
-32 the Pi knows, `requestedAt` must be the server's `now`, `requestedBy` must be the
+34 the Pi knows, `requestedAt` must be the server's `now`, `requestedBy` must be the
 caller), makes `operator` and `map/frame` read-only for clients, and lets a phone read only its
 own entry under `operators`.
 
 2026-11-18: the action list adds sides read-only and the Developer actions (`DEV_TEST_*`,
 `DEV_CANCEL`, `DEV_RUN_*`, `DEV_HOLD_*`) and optional fields: `sensors` (0..7, bench tests
-only), `fast` (boolean, nudges only) and, for `DEV_RUN_START` only, `program` (up to 20 steps
-such as "F4000,L980"), `speed` (2351..8000) and `accel` (100..20000). Any other field is still
+only), `fast` (boolean, nudges only) and, for `DEV_RUN_START` only, `program` (up to 20 entries,
+each from 1 to 650,000 steps), `speed` (2351..10000) and `accel` (100..8500). Any other field is still
 refused, which is why the app sends each only with its action. If the earlier eleven-action rules are published,
 publish this file again or side read-only and every Developer control are refused. The status
 mirror `operator` also carries `developerMessage`, `developerBlocked` and `developerRun`
 (written by the Pi; read-only for phones).
 
-To add a phone: open its **Controls** tab, read "This phone's ID" at the bottom, and add
+Hold-to-drive uses `commands/nudge`. The authorized phone starts one session with its selected
+direction and speed, then extends a 1.5-second absolute expiry while the arrow is held. The
+rules constrain expiry, keep the session identity and settings fixed, and let the owner clear
+the lease. Publish the updated example rules alongside the matching Pi and controller sources.
+
+2026-11-18 (Danger tab): two more actions, `PI_REBOOT` and `PI_SHUTDOWN` (no extra fields),
+and two more mirror fields written by the Pi: `canPowerPi` and `launcher.bootStart`. Publish
+this file again, or the Danger tab's Reboot / Shut down Raspberry Pi are refused as "not on
+GARBY's operator list"; the rest of the app keeps working.
+
+To add a phone: open its **Controls** tab → **Developer** (developer password), read "This phone's
+ID" in **Developer access** at the bottom, and add
 `operators/<that id>: true` in the Firebase console. An anonymous account's ID changes when the
 app is uninstalled or signed out, so it then has to be added again.
 
@@ -143,3 +165,14 @@ The Pi writes these fields under `devices/garby-bin-01/status`; the app only rea
 The existing read permission for the status subtree covers these fields. No new client write
 permission is needed. Neither these fields nor a return-request acknowledgement grant motion.
 The phone stop is enabled only with fresh Pi/MCU status and the phone/cloud connection up.
+
+## Place-aware Go and Return, Developer place and route tests — 2026-11-19 evening
+
+`commands/operator` accepts four more actions: `DEV_PLACE_BASE`, `DEV_PLACE_COLLECTION` (set
+the Pi's remembered place; nothing moves) and `DEV_ROUTE_TO_COLLECTION`, `DEV_ROUTE_TO_BASE`
+(the Pi sets the start place and runs that route through its ordinary start). Publish the
+updated `firebase/manual-disposal.rules.example.json`, or those requests are rejected by the
+rules. The return request (`commands/reset`) is unchanged; the Pi now also takes it from an idle
+robot at the remembered Collection area and refuses it elsewhere with `already_at_base`,
+`stopped_on_the_way`, `place_unknown` or `robot_not_ready`. A refused Go (`commands/dispose`)
+names `at_collection_area`, `stopped_on_the_way` or `place_unknown`.

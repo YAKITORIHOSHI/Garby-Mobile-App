@@ -19,6 +19,16 @@ class RobotLocationTest {
     }
 
     @Test
+    fun reverseToStartIsDrawnTheWayItReallyDrives() {
+        // 2026-11-19: reversing an interrupted return drives back to the collection point.
+        assertEquals(RoutePosition.ToBase,
+            robotStateUi(RobotState.Reversing, false, reverseTowardBase = true).route)
+        assertEquals(RoutePosition.ToDestination,
+            robotStateUi(RobotState.Reversing, false, reverseTowardBase = false).route)
+        assertEquals(RoutePosition.Unknown, robotStateUi(RobotState.Reversing, false).route)
+    }
+
+    @Test
     fun absentOrUnknownLocationCannotBecomePointA() {
         assertNull(RobotLocation.fromWire(null))
         assertEquals(RobotLocation.Unknown, RobotLocation.fromWire("OTHER"))

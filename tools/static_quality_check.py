@@ -100,7 +100,9 @@ for forbidden_dependency in [
 
 # The new control must remain confirmed, transactional and lifecycle-bound.
 disposal_sources = {
-    "MainDashboard.kt": ["Start manual disposal?", "Yes, start disposal", "confirmDisposal = false"],
+    # Home's janitor wording since 2026-11-19 evening: "Go to the Collection area?" (the manual
+    # disposal start) and "Return to Base?", each asked in a dialog before anything is sent.
+    "MainDashboard.kt": ["Go to the Collection area?", "Return to Base?", "HomeConfirmDialog("],
     "realtime/GarbyRealtimeDb.kt": ["commands/dispose", "ref.runTransaction(",
         "canReplaceDisposal(", "extractDeviceStatus(null, statusSnapshot)"],
     "realtime/DeviceViewModel.kt": ["collectDisposal(this)", "disposalJob?.isActive",
@@ -118,6 +120,12 @@ for relative, required in disposal_sources.items():
 # Keep the ViewModel and its database API together. A partial source update previously left
 # unresolved map helpers and a five-argument call against the old three-argument send method.
 operator_root = JAVA / "com/thesis/garby"
+home = (operator_root / "MainDashboard.kt").read_text(encoding="utf-8")
+for action in ("onManualDisposal", "onReturn"):
+    if not re.search(rf"onConfirm\s*=\s*\{{\s*confirming\s*=\s*null\s+{action}\(\)\s*\}}", home):
+        fail(f"Home's confirmation must close before calling {action}")
+if "requestReturn" in (operator_root / "ReturnScreen.kt").read_text(encoding="utf-8"):
+    fail("Only Home should offer the return request")
 operator_vm = (operator_root / "OperatorViewModel.kt").read_text(encoding="utf-8")
 operator_db = (operator_root / "realtime/OperatorDb.kt").read_text(encoding="utf-8")
 for name in ("observeWhileVisible", "observeMapWhileVisible"):

@@ -28,7 +28,14 @@ enum class OperatorAction(val wire: String, val label: String) {
     SideReadOnlyOn("SIDE_READONLY_ON", "Side LiDAR read-only"),
     SideReadOnlyOff("SIDE_READONLY_OFF", "Enable side LiDAR checks"),
     Reboot("REBOOT", "Restart Pi and controllers"),
+    // The Pi alone, from the Danger tab (owner, 2026-11-18): `sudo systemctl reboot|poweroff`.
+    PiReboot("PI_REBOOT", "Reboot Raspberry Pi"),
+    PiShutdown("PI_SHUTDOWN", "Shut down Raspberry Pi"),
     // Developer actions:
+    DevPlaceBase("DEV_PLACE_BASE", "Garby is at the Base"),
+    DevPlaceCollection("DEV_PLACE_COLLECTION", "Garby is at the Collection area"),
+    DevRouteToCollection("DEV_ROUTE_TO_COLLECTION", "Test Base → Collection area"),
+    DevRouteToBase("DEV_ROUTE_TO_BASE", "Test Collection area → Base"),
     DevTestF("DEV_TEST_F", "Forward ~5 cm"),
     DevTestB("DEV_TEST_B", "Backward ~5 cm"),
     DevTestL("DEV_TEST_L", "Turn left 10°"),
@@ -43,8 +50,7 @@ enum class OperatorAction(val wire: String, val label: String) {
     DevRunContinue("DEV_RUN_CONTINUE", "Continue RunStart list"),
     DevRunUndo("DEV_RUN_UNDO", "Reverse RunStart to start"),
     DevRunClear("DEV_RUN_CLEAR", "Discard saved list"),
-    // Remote drive from the phone (owner, 2026-11-18: "Tap = short nudge"): each tap drives
-    // for a fixed time the Pi itself measures, then stops.
+    // These commands are short taps. Holding an arrow uses a separate renewable lease.
     DevHoldW("DEV_HOLD_W", "Nudge forward"),
     DevHoldS("DEV_HOLD_S", "Nudge backward"),
     DevHoldA("DEV_HOLD_A", "Nudge spin left"),
@@ -52,6 +58,9 @@ enum class OperatorAction(val wire: String, val label: String) {
     DevHoldStop("DEV_HOLD_STOP", "Stop nudge");
 
     val isDeveloperAction: Boolean get() = wire.startsWith("DEV_")
+
+    val isPlaceAction: Boolean get() = this == DevPlaceBase || this == DevPlaceCollection
+    val isRouteTest: Boolean get() = this == DevRouteToCollection || this == DevRouteToBase
 
     /** A finite bench test: the only requests that carry the sensor selection. */
     val isBenchTest: Boolean get() = wire.startsWith("DEV_TEST_")
@@ -61,6 +70,9 @@ enum class OperatorAction(val wire: String, val label: String) {
 
     /** The Pi refuses a turn test unless the gyro (MPU) is selected. */
     val isTurnTest: Boolean get() = this == DevTestL || this == DevTestR || this == DevTestL90 || this == DevTestR90
+
+    /** Shuts down or reboots the Pi alone; allowed without a controller link (the Pi latches the stop). */
+    val isPiPower: Boolean get() = this == PiReboot || this == PiShutdown
 
     /** Stops a developer motion: never held back by an unfinished developer request. */
     val stopsDeveloperMotion: Boolean get() = this == DevCancel || this == DevHoldStop
@@ -117,22 +129,24 @@ data class RunStep(val op: Char, val steps: Int) {
 fun parseRunSteps(text: String?): List<RunStep> {
     if (text.isNullOrBlank()) return emptyList()
     val items = text.split(',')
-    if (items.size > 20) return emptyList()
+    if (items.size > RunLimits.MAX_STEPS) return emptyList()
     return items.map { item ->
         val count = item.drop(1).toIntOrNull()
-        if (item.isEmpty() || item[0] !in "FBLRC" || count == null || count !in 1..100_000) return emptyList()
+        if (item.isEmpty() || item[0] !in RunLimits.OPS || count == null || count !in 1..RunLimits.MAX_STEP) {
+            return emptyList()
+        }
         RunStep(item[0], count)
     }
 }
 
-/** The Pi's RunStart limits (`RasPi/developer_support.py`, owner 2026-11-16). */
+/** RunStart bounds for new lists. */
 object RunLimits {
     const val MAX_STEPS = 20
-    const val MAX_STEP = 100_000
+    const val MAX_STEP = 650_000
     const val MIN_SPEED = 2351
-    const val MAX_SPEED = 8000
+    const val MAX_SPEED = 10_000
     const val MIN_ACCEL = 100
-    const val MAX_ACCEL = 20_000
+    const val MAX_ACCEL = 8500
     const val DEFAULT_SPEED = 2351
     const val DEFAULT_ACCEL = 4800
 
@@ -144,6 +158,13 @@ object RunLimits {
 data class RunProgram(val steps: List<RunStep>, val speed: Int, val accel: Int) {
     /** "F4000,L980", as the Pi reads it. */
     val wire: String get() = steps.joinToString(",") { "${it.op}${it.steps}" }
+}
+
+internal fun runStartLimitsBlock(program: RunProgram?, status: OperatorStatus?): String? {
+    if (program == null || (status?.runStartLimits ?: 1) >= 2) return null
+    return if (program.speed > 8000 || program.steps.any { it.steps > 100_000 }) {
+        "Update GARBY’s Pi and both controllers for the higher RunStart limits."
+    } else null
 }
 
 /** One row as typed: what it does and its step count (digits only). */
@@ -233,6 +254,16 @@ data class OperatorCommand(
     val reason: String?
 )
 
+internal data class PhoneNudgeLease(
+    val sessionId: String,
+    val uid: String,
+    val action: OperatorAction,
+    val fast: Boolean,
+    val startedAtMs: Long
+)
+
+internal enum class NudgeLeaseUpdate { Start, Renew, Release }
+
 /**
  * The Pi's mirror of its Controls tab. Null booleans mean the controller has not confirmed the
  * value: unknown is never shown as released, enabled or allowed.
@@ -249,6 +280,8 @@ data class OperatorStatus(
     val canContinue: Boolean = false,
     val canReverse: Boolean = false,
     val canReset: Boolean = false,
+    /** Shut down / reboot the Pi alone now; null from Pi software older than `DANGER-20261118`. */
+    val canPowerPi: Boolean? = null,
     val message: String = "",
     val robotState: String = "",
     val frontReadOnly: Boolean = false,
@@ -270,10 +303,21 @@ data class OperatorStatus(
     val developerRun: DeveloperRun? = null,
     val launcherMode: String = "",
     val launcherStartedAtMs: Long = 0L,
-    val software: String = ""
+    val software: String = "",
+    /** Whether the Pi's boot service starts GARBY again after a reboot; null when unknown. */
+    val bootStart: Boolean? = null,
+    /** The Activity tab's general status; null from Pi software older than `STATUS-20261119`. */
+    val parts: RobotParts? = null,
+    /** Null only when the Pi has not published the location-aware route contract. */
+    val route: RouteStatus? = null,
+    val trip: TripProgress? = null,
+    val phoneNudgeHold: Boolean = false,
+    val runStartLimits: Int = 1
 )
 
 object OperatorLimits {
+    const val PHONE_NUDGE_LEASE_MS = 1500L
+    const val PHONE_NUDGE_REFRESH_MS = 250L
     /** The Pi rewrites its mirror at least every 10 s; three misses make it stale. */
     const val STATUS_STALE_AFTER_MS = 30_000L
 
@@ -291,6 +335,9 @@ object OperatorLimits {
 
     /** The Pi publishes while a lease is under 45 s old. */
     const val MAP_LEASE_RENEW_MS = 20_000L
+
+    /** The Logs tab renews its lease as the map does; the Pi drops it after 45 s. */
+    const val LOG_LEASE_RENEW_MS = 20_000L
 }
 
 fun OperatorStatus?.isFresh(nowMs: Long): Boolean =
@@ -312,9 +359,13 @@ fun operatorBlockReason(
     cloudConnected: Boolean = true
 ): String? {
     if (!online) return "This phone is offline."
-    if (!cloudConnected) return "This phone is not connected to GARBY's database."
+    if (!cloudConnected) return "This phone is not connected to GARBY online. Check the internet connection."
     if (!status.isFresh(nowMs)) return "GARBY's Pi is not reporting. Is the robot software running?"
     status!!
+    // The Pi alone needs no controller link: without one it latches the stop itself.
+    if (action.isPiPower) return piPowerBlockReason(status, busy)
+    // "Where GARBY is" sets the Pi's own record (2026-11-19 evening): no controller link needed.
+    if (action.isPlaceAction) return placeBlockReason(status, busy)
     if (!status.connected) return "The Pi has no link to the robot's controllers."
     if (!status.supported) return "Waiting for the controllers to report their state."
     if (action == OperatorAction.Estop) return null
@@ -347,6 +398,13 @@ fun operatorBlockReason(
     }
 }
 
+/** "GARBY is at the Base / Collection area": the Pi's route-place record, set by hand. */
+private fun placeBlockReason(status: OperatorStatus, busy: Boolean): String? {
+    if (busy) return "Another request is being sent."
+    val route = status.route ?: return "Update GARBY's robot software for place and route controls."
+    return if (route.canSetPlace) null else route.setPlaceBlocked.ifBlank { "Set the place when GARBY has stopped." }
+}
+
 /**
  * The Pi's Developer window rules. Tests and nudges follow its own readiness (idle, no
  * emergency stop, controllers ready for tests). RunStart follows its RunStart tab: Continue
@@ -356,6 +414,14 @@ fun operatorBlockReason(
  */
 private fun developerBlockReason(action: OperatorAction, status: OperatorStatus): String? {
     val notReady = status.developerBlocked.ifBlank { "Developer tests are not available right now." }
+    if (action.isRouteTest) {
+        // The Pi checks the rest (idle, link, no pending start) and answers in plain words.
+        val route = status.route ?: return "Update GARBY's robot software for place and route controls."
+        if (!route.canSetPlace) return route.setPlaceBlocked.ifBlank { "GARBY must be stopped first." }
+        if (status.emergencyStopped == true) return "The emergency stop is on. Release it first."
+        if (status.developerPending) return "A test is running. Stop test ends it."
+        return null
+    }
     if (action == OperatorAction.DevRunStart) {
         // The Pi window's Start run: ready, and the rows not locked by a moving or part-way list.
         val run = status.developerRun ?: return "Update GARBY's robot software for RunStart from the phone."
@@ -385,6 +451,21 @@ private fun developerBlockReason(action: OperatorAction, status: OperatorStatus)
     }
     if (status.developerPending) return "A test is running. Stop test ends it."
     return if (status.developerEnabled) null else notReady
+}
+
+/** The Pi's own rule (`can_power_pi`): the emergency stop on, confirmed by connected controllers. */
+private fun piPowerBlockReason(status: OperatorStatus, busy: Boolean): String? {
+    val allowed = status.canPowerPi
+        ?: return "Update GARBY's robot software to shut down or reboot the Pi from the phone."
+    if (busy) return "Another request is being sent."
+    if (allowed) return null
+    if (status.pending) return "The Pi is still finishing the last action."
+    if (status.connected && status.emergencyStopped != true) {
+        return if (status.supported) "Apply the emergency stop first; the controllers must confirm it."
+        else "Waiting for the controllers to confirm the emergency stop."
+    }
+    // What is left on the Pi's side is its stop storage; its message says so.
+    return status.message.ifBlank { "The Pi cannot keep the emergency stop latched." }
 }
 
 private fun stopNeeded(status: OperatorStatus): String =
@@ -423,10 +504,17 @@ fun operatorOutcomeText(command: OperatorCommand?, nowMs: Long): String? {
             if (age > OperatorLimits.COMMAND_LOST_AFTER_MS) "$label: GARBY did not pick it up."
             else "$label: sent, waiting for GARBY."
         OperatorCommandStatus.Claimed -> "$label: received, waiting for the controllers."
-        OperatorCommandStatus.Accepted ->
+        OperatorCommandStatus.Accepted -> when {
+            action?.isPlaceAction == true -> "$label: last known place saved. Nothing moves."
+            action?.isRouteTest == true -> "$label: route start taken by GARBY's Pi. Follow Home for progress."
             // A developer request is accepted when the Pi takes it; how it went comes after.
-            if (action?.isDeveloperAction == true) "$label: taken by GARBY's Pi. Bench status shows how it goes."
-            else "$label: confirmed by the controllers."
+            action?.isDeveloperAction == true -> "$label: taken by GARBY's Pi. Bench status shows how it goes."
+            action == OperatorAction.PiShutdown ->
+                "$label: the Pi is shutting down. Wait about 20 seconds before switching the robot's power off."
+            action == OperatorAction.PiReboot ->
+                "$label: the Pi is restarting. The emergency stop stays on."
+            else -> "$label: confirmed by the controllers."
+        }
         OperatorCommandStatus.Failed -> "$label: refused" + reasonText(command.reason)
         OperatorCommandStatus.Unconfirmed -> "$label: not confirmed" + reasonText(command.reason) +
             " Check GARBY before trying again."
@@ -445,6 +533,7 @@ private fun reasonText(reason: String?): String = when (reason?.trim().orEmpty()
     "stop_requested_controller_unconfirmed" -> " (the Pi asked for the stop; the controllers did not answer)."
     "controller_result_unverified" -> " (the controllers did not answer)."
     "developer_tests_unavailable" -> " (this robot software takes no developer tests from the phone)."
+    "pi_power_unavailable" -> " (this robot software cannot shut down or reboot the Pi from the phone)."
     else -> " (${reason!!.trim().take(120).trimEnd('.')})."
 }
 

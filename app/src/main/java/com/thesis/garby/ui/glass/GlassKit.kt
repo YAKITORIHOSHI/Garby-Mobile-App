@@ -1,10 +1,8 @@
 package com.thesis.garby.ui.glass
 
 import android.view.ViewTreeObserver
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,16 +48,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -71,72 +68,118 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import com.thesis.garby.R
 import com.thesis.garby.performance.LocalPerformanceProfile
-import com.thesis.garby.ui.rememberResourceBitmap
+import com.thesis.garby.ui.LocalFloatingDockInset
+import com.thesis.garby.ui.LocalKeyboardDockInset
+import com.thesis.garby.ui.NoKeyboardDockInset
+import com.thesis.garby.ui.endAboveKeyboardDock
 import com.thesis.garby.ui.hideSystemBars
 import com.thesis.garby.ui.withFloatingDockInset
 import com.thesis.garby.ui.theme.GarbyColors
 
 object GlassShapes {
-    val Hero = RoundedCornerShape(32.dp)
-    val Card = RoundedCornerShape(26.dp)
+    val Hero = RoundedCornerShape(34.dp)
+    val Card = RoundedCornerShape(28.dp)
     val Inner = RoundedCornerShape(18.dp)
     val Pill = RoundedCornerShape(percent = 50)
 }
 
-/**
- * Glass thickness. Text and numbers sit on [Regular] or [Thick] so contrast does not depend on
- * what happens to be behind them. Smoked fills avoid live blur/render-target costs on all GPUs.
- */
+/** Insets, reading surfaces, floating controls and dense overlays. */
 enum class GlassTier(
-    internal val fill: Color,
-    internal val sheenTop: Float,
-    internal val sheenMid: Float
+    internal val top: Color,
+    internal val bottom: Color,
+    internal val transmission: Float,
+    internal val magnification: Float,
+    internal val bevel: Dp,
+    internal val gloss: Float
 ) {
-    /** Chips and secondary chrome. */
-    Clear(Color(0xC71B0B0F), 0.10f, 0.02f),
-
-    /** Cards that carry text and numbers. */
-    Regular(Color(0xE61B0B0F), 0.12f, 0.03f),
-
-    /** Bars, docks and dense text. */
-    Thick(Color(0xF0160709), 0.10f, 0.02f)
+    Clear(Color(0x16DAE7FF), Color(0x281A1026), 0f, 1f, 0.dp, 0.17f),
+    Regular(Color(0x4C343C56), Color(0x59160F26), 0.88f, 1.025f, 5.dp, 0.23f),
+    Floating(Color(0x40516282), Color(0x5020142B), 0.98f, 1.06f, 6.dp, 0.31f),
+    Thick(Color(0x97343D55), Color(0xC91B1224), 0.97f, 1.04f, 6.dp, 0.28f)
 }
 
-/** Light catches the top-left edge of the glass. */
-val GlassBorderBrush: Brush = Brush.linearGradient(
-    0f to Color.White.copy(alpha = 0.45f),
-    0.45f to Color.White.copy(alpha = 0.10f),
-    1f to Color.White.copy(alpha = 0.22f)
+private fun cardRim(): Brush = Brush.linearGradient(
+    0f to Color(0xC9F1F7FF),
+    0.30f to Color(0x72C5DDFA),
+    0.66f to Color(0x36AAABC4),
+    1f to Color(0xB1FFD6E2)
 )
 
-/** Static glass fill: no off-screen blur layers or GPU capability assumptions. */
-fun Modifier.glassFill(tier: GlassTier): Modifier = background(tier.fill)
+private fun raisedRim(): Brush = Brush.linearGradient(
+    0f to Color(0xF8F7FCFF),
+    0.31f to Color(0x9DBBDDFE),
+    0.65f to Color(0x45D2C1DF),
+    1f to Color(0xD8FFDAEA)
+)
 
-/** The sheen and optional coloured glow drawn over the frosted fill. */
-fun Modifier.glassSheen(tier: GlassTier, glow: Color? = null): Modifier = drawWithCache {
-    val sheen = Brush.linearGradient(
-        0f to Color.White.copy(alpha = tier.sheenTop),
-        0.5f to Color.White.copy(alpha = tier.sheenMid),
-        1f to Color.Transparent,
-        start = Offset.Zero,
-        end = Offset(size.width, size.height)
-    )
-    val glowBrush = glow?.let {
-        Brush.radialGradient(
-            colors = listOf(it.copy(alpha = 0.32f), it.copy(alpha = 0f)),
-            center = Offset(size.width * 0.12f, 0f),
-            radius = size.maxDimension * 0.8f
-        )
+private fun glassBevel(): Brush = Brush.linearGradient(
+    0f to Color(0x46C5E3FF),
+    0.33f to Color(0x076C89B2),
+    0.71f to Color(0x2F110818),
+    1f to Color(0x49FEB1D0)
+)
+
+internal fun glassSelectionFill(): Brush = Brush.verticalGradient(
+    0f to Color(0x59D8EBFF),
+    0.52f to Color(0x1B97ACDE),
+    1f to Color(0x43FFD0E2)
+)
+
+internal fun glassInsetFill(): Brush = Brush.verticalGradient(
+    0f to Color(0x602E374E),
+    1f to Color(0x82271B30)
+)
+
+/** Refracts the scenery inside the shape and leaves text and icons on a separate layer. */
+@Composable
+internal fun Modifier.glassSurface(
+    shape: Shape,
+    tier: GlassTier = GlassTier.Regular,
+    accent: Color? = null,
+    fill: Brush? = null,
+    rim: Brush? = null,
+    enabled: Boolean = true
+): Modifier {
+    val deepEdge = tier == GlassTier.Floating || tier == GlassTier.Thick
+    val customFill = fill?.takeIf { enabled }
+    val coating = remember(tier, enabled, accent, customFill != null) {
+        when {
+            !enabled -> glassCoating(Color(0x6A484358), Color(0x752B2335), tier.gloss * 0.55f, null)
+            customFill != null -> glassCoating(Color.Transparent, Color.Transparent, tier.gloss, accent)
+            else -> glassCoating(tier.top, tier.bottom, tier.gloss, accent)
+        }
     }
-    onDrawBehind {
-        drawRect(sheen)
-        glowBrush?.let { drawRect(it) }
+    val edge = rim ?: remember(deepEdge, enabled) {
+        when {
+            !enabled -> SolidColor(Color(0x57C7BBD0))
+            deepEdge -> raisedRim()
+            else -> cardRim()
+        }
     }
+    val bevel = if (deepEdge) Modifier.border(2.5.dp, remember { glassBevel() }, shape) else Modifier
+    val lens = if (tier != GlassTier.Clear) Modifier.refractedBackdrop(shape, tier) else Modifier
+    return clip(shape)
+        .then(lens)
+        .then(if (customFill != null) Modifier.background(customFill) else Modifier)
+        .background(coating)
+        .border(1.dp, edge, shape)
+        .then(bevel)
 }
 
-/** A frosted glass card. */
+private fun glassCoating(top: Color, bottom: Color, gloss: Float, accent: Color?): Brush {
+    val cool = Color(0xFFDCEBFF)
+    val warm = accent ?: Color(0xFFFFABC9)
+    return Brush.linearGradient(
+        0f to cool.copy(alpha = gloss).compositeOver(top),
+        0.26f to cool.copy(alpha = gloss * 0.20f).compositeOver(lerp(top, bottom, 0.26f)),
+        0.55f to lerp(top, bottom, 0.55f),
+        0.76f to warm.copy(alpha = gloss * 0.14f).compositeOver(lerp(top, bottom, 0.76f)),
+        1f to warm.copy(alpha = gloss * 0.73f).compositeOver(bottom)
+    )
+}
+
+/** A translucent card with a refractive edge. */
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
@@ -149,7 +192,6 @@ fun GlassPanel(
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val reducedEffects = LocalPerformanceProfile.current.reducedEffects
     val click = if (onClick != null) {
         Modifier.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
     } else {
@@ -157,10 +199,7 @@ fun GlassPanel(
     }
     Column(
         modifier = modifier
-            .clip(shape)
-            .glassFill(tier)
-            .glassSheen(tier, glow.takeUnless { reducedEffects })
-            .border(1.dp, GlassBorderBrush, shape)
+            .glassSurface(shape, tier, accent = glow)
             .then(click)
             .padding(contentPadding),
         verticalArrangement = verticalArrangement,
@@ -168,55 +207,7 @@ fun GlassPanel(
     )
 }
 
-enum class Backdrop(@param:DrawableRes val image: Int, val dim: Float) {
-    /** Dashboard and return screens: the vivid marble that makes the glass read. */
-    Vivid(R.drawable.app_background, 0.30f),
-
-    /** Start screen. */
-    Deep(R.drawable.darker_app_background, 0.20f)
-}
-
-/** Sampled marble artwork with cached shading behind the smoked glass. */
-@Composable
-fun GlassBackdrop(backdrop: Backdrop, modifier: Modifier = Modifier) {
-    val profile = LocalPerformanceProfile.current
-    val bitmap by rememberResourceBitmap(backdrop.image, profile.backdropMaxDimensionPx)
-    Box(modifier.background(GarbyColors.Night)) {
-        bitmap?.let {
-            Image(
-                bitmap = it,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        Box(Modifier.fillMaxSize().drawWithCache {
-            val dim = Brush.verticalGradient(
-                0f to GarbyColors.Night.copy(alpha = backdrop.dim + 0.35f),
-                0.35f to GarbyColors.Night.copy(alpha = backdrop.dim),
-                0.7f to GarbyColors.Night.copy(alpha = backdrop.dim + 0.05f),
-                1f to GarbyColors.Night.copy(alpha = backdrop.dim + 0.45f)
-            )
-            val ember = if (profile.reducedEffects) null else Brush.radialGradient(
-                colors = listOf(GarbyColors.EmberGlow.copy(alpha = 0.28f), Color.Transparent),
-                center = Offset(size.width * 0.15f, size.height * 0.22f),
-                radius = size.minDimension * 0.75f
-            )
-            val rose = if (profile.reducedEffects) null else Brush.radialGradient(
-                colors = listOf(GarbyColors.Rose.copy(alpha = 0.14f), Color.Transparent),
-                center = Offset(size.width * 0.9f, size.height * 0.68f),
-                radius = size.minDimension * 0.8f
-            )
-            onDrawBehind {
-                drawRect(dim)
-                ember?.let { drawRect(it) }
-                rose?.let { drawRect(it) }
-            }
-        })
-    }
-}
-
-/** Screen frame with a static backdrop and floating smoked-glass bars. */
+/** Screen frame with a static backdrop and floating glass bars. */
 @Composable
 fun GlassScaffold(
     modifier: Modifier = Modifier,
@@ -225,8 +216,8 @@ fun GlassScaffold(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit
 ) {
-    Box(modifier.fillMaxSize().background(GarbyColors.Night)) {
-        GlassBackdrop(backdrop = backdrop, modifier = Modifier.fillMaxSize())
+    val keyboardDock = LocalKeyboardDockInset.current
+    GlassBackdrop(backdrop, modifier.fillMaxSize()) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = GarbyColors.TextPrimary,
@@ -234,7 +225,9 @@ fun GlassScaffold(
             bottomBar = bottomBar,
             contentWindowInsets = WindowInsets.safeDrawing
         ) { innerPadding ->
-            Box(Modifier.fillMaxSize()) {
+            // An open keyboard ends the content above the stop riding on it, so the field
+            // being typed in scrolls into view there.
+            Box(Modifier.fillMaxSize().endAboveKeyboardDock(keyboardDock)) {
                 content(innerPadding.withFloatingDockInset())
             }
         }
@@ -252,7 +245,7 @@ fun GlassScaffold(
     }
 }
 
-/** A floating frosted bar under the status bar. */
+/** A floating glass capsule under the status bar. */
 @Composable
 fun GlassTopBar(
     title: String,
@@ -262,7 +255,6 @@ fun GlassTopBar(
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    val shape = RoundedCornerShape(24.dp)
     Box(
         modifier
             .fillMaxWidth()
@@ -274,10 +266,7 @@ fun GlassTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .clip(shape)
-                .glassFill(GlassTier.Thick)
-                .glassSheen(GlassTier.Thick)
-                .border(1.dp, GlassBorderBrush, shape)
+                .glassSurface(GlassShapes.Pill, GlassTier.Floating)
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             if (navigationIcon != null) {
@@ -327,9 +316,7 @@ fun GlassIconButton(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .glassSurface(CircleShape, GlassTier.Clear, enabled = enabled)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -348,7 +335,7 @@ fun GlassIconButton(
 
 enum class GlassButtonStyle { Primary, Secondary }
 
-/** A pill-shaped glass button. The primary style glows in the brand ember. */
+/** Glass actions with a tinted primary pill. */
 @Composable
 fun GlassButton(
     text: String,
@@ -371,19 +358,17 @@ fun GlassButton(
     )
     val active = enabled && !loading
     val primary = style == GlassButtonStyle.Primary
-    val fill: Brush = when {
-        !enabled -> SolidColor(Color.White.copy(alpha = 0.06f))
-        primary -> Brush.horizontalGradient(
-            listOf(accent.copy(alpha = 0.95f), GarbyColors.Crimson.copy(alpha = 0.95f))
-        )
-        else -> SolidColor(Color.White.copy(alpha = 0.10f))
+    val fill = remember(primary, accent) {
+        if (primary) {
+            Brush.verticalGradient(listOf(
+                lerp(GarbyColors.CrimsonDeep, accent, 0.48f).copy(alpha = 0.86f),
+                lerp(GarbyColors.CrimsonDeep, accent, 0.21f).copy(alpha = 0.73f)
+            ))
+        } else {
+            glassSelectionFill()
+        }
     }
     val contentColor = if (enabled) GarbyColors.TextPrimary else GarbyColors.TextMuted
-    val glow = if (primary && enabled && !reducedEffects) {
-        Modifier.shadow(18.dp, shape, ambientColor = accent, spotColor = accent)
-    } else {
-        Modifier
-    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -392,16 +377,9 @@ fun GlassButton(
                 scaleX = scale.value
                 scaleY = scale.value
             })
-            .then(glow)
             .heightIn(min = 56.dp)
-            .clip(shape)
-            .background(fill)
-            .glassSheen(GlassTier.Clear)
-            .border(
-                width = 1.dp,
-                brush = if (enabled) GlassBorderBrush else SolidColor(Color.White.copy(alpha = 0.10f)),
-                shape = shape
-            )
+            .glassSurface(shape, if (primary) GlassTier.Regular else GlassTier.Clear,
+                fill = fill, enabled = enabled)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = Color.White),
@@ -444,9 +422,14 @@ fun IconOrb(icon: ImageVector, color: Color, modifier: Modifier = Modifier, size
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(color.copy(alpha = 0.32f), color.copy(alpha = 0.10f))))
-            .border(1.dp, color.copy(alpha = 0.45f), CircleShape)
+            .glassSurface(
+                CircleShape,
+                GlassTier.Clear,
+                accent = color,
+                fill = Brush.verticalGradient(listOf(color.copy(alpha = 0.29f), color.copy(alpha = 0.09f))),
+                rim = Brush.linearGradient(listOf(lerp(color, Color.White, 0.55f).copy(alpha = 0.76f),
+                    color.copy(alpha = 0.32f)))
+            )
     ) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.55f))
     }
@@ -460,12 +443,17 @@ fun StatusPill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null
 ) {
+    val fill = remember(color) {
+        Brush.verticalGradient(listOf(
+            lerp(GarbyColors.NightRaised, color, 0.20f).copy(alpha = 0.72f),
+            GarbyColors.NightRaised.copy(alpha = 0.65f)
+        ))
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clip(GlassShapes.Pill)
-            .background(color.copy(alpha = 0.10f))
-            .border(1.dp, color.copy(alpha = 0.28f), GlassShapes.Pill)
+            .glassSurface(GlassShapes.Pill, GlassTier.Clear, fill = fill,
+                rim = remember(color) { SolidColor(color.copy(alpha = 0.52f)) })
             .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         if (icon != null) {
@@ -510,23 +498,11 @@ fun SectionHeader(
     caption: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 14.dp, bottom = 2.dp)
-            .clip(shape)
-            .background(GarbyColors.NightRaised.copy(alpha = 0.96f))
-            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.09f), Color.Transparent)))
-            .border(1.dp, GarbyColors.GlassStrokeFaint, shape)
-            .drawWithCache {
-                val rule = Brush.horizontalGradient(
-                    listOf(accent.copy(alpha = 0.65f), accent.copy(alpha = 0.12f), Color.Transparent)
-                )
-                onDrawBehind {
-                    drawLine(rule, Offset(18.dp.toPx(), size.height), Offset(size.width, size.height), 2.dp.toPx())
-                }
-            }
+            .glassSurface(GlassShapes.Card, GlassTier.Regular, accent = accent)
             .semantics(mergeDescendants = true) { heading() }
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -542,15 +518,7 @@ fun SectionHeader(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.align(Alignment.CenterVertically)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .background(accent.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
-                        .border(1.dp, accent.copy(alpha = 0.24f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-                }
+                IconOrb(icon, accent, size = 38.dp)
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
@@ -568,43 +536,71 @@ fun SectionHeader(
 }
 
 /**
- * A modal dialog drawn as thick smoked glass over the system dim.
+ * A rounded, high-contrast glass dialog over the system dim.
  */
 @Composable
 fun GlassDialog(
     onDismissRequest: () -> Unit,
+    glow: Color = GarbyColors.Ember,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        // Dialogs own a separate window; apply the same policy while a confirmation is open.
-        val dialogView = LocalView.current
-        DisposableEffect(dialogView) {
-            val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
-            val observer = dialogView.viewTreeObserver
-            val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-                if (focused) dialogWindow?.hideSystemBars()
-            }
-            dialogWindow?.hideSystemBars()
-            observer.addOnWindowFocusChangeListener(listener)
-            onDispose {
-                if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
-            }
-        }
+        KeepDialogFullScreen()
         GlassPanel(
             tier = GlassTier.Thick,
             shape = GlassShapes.Hero,
-            glow = GarbyColors.Ember,
+            glow = glow,
             contentPadding = PaddingValues(24.dp),
             modifier = Modifier
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(24.dp)
-                .fillMaxWidth()
-                .widthCap(),
+                .widthCap()
+                .fillMaxWidth(),
             content = content
         )
+    }
+}
+
+/**
+ * A whole-screen page over the current tab, for reading (the Home guide, 2026-11-20). The phone's
+ * Back or the page's own Close dismisses it; there is no dock under it.
+ */
+@Composable
+fun GlassFullScreenDialog(
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        KeepDialogFullScreen()
+        CompositionLocalProvider(
+            LocalFloatingDockInset provides 0.dp,
+            LocalKeyboardDockInset provides NoKeyboardDockInset,
+            content = content
+        )
+    }
+}
+
+/** Dialogs own a separate window; apply the app's full-screen policy while one is open. */
+@Composable
+private fun KeepDialogFullScreen() {
+    val dialogView = LocalView.current
+    DisposableEffect(dialogView) {
+        val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+        val observer = dialogView.viewTreeObserver
+        val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused) dialogWindow?.hideSystemBars()
+        }
+        dialogWindow?.hideSystemBars()
+        observer.addOnWindowFocusChangeListener(listener)
+        onDispose {
+            if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
+        }
     }
 }
 

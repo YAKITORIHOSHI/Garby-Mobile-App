@@ -4,8 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,55 +20,54 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.thesis.garby.R
 import com.thesis.garby.performance.LocalPerformanceProfile
 import com.thesis.garby.ui.rememberResourceBitmap
 import com.thesis.garby.ui.theme.GarbyColors
+import kotlin.math.roundToInt
 
 /** The round GARBY logo inside a glass ring. The source image is off-centre, hence the bias. */
 @Composable
 fun LogoBadge(size: Dp, modifier: Modifier = Modifier, ring: Dp = 3.dp) {
     val profile = LocalPerformanceProfile.current
-    val reducedEffects = profile.reducedEffects
     val bitmap by rememberResourceBitmap(R.drawable.app_icon, profile.logoMaxDimensionPx)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .then(if (reducedEffects) Modifier else Modifier.shadow(
-                size / 6, CircleShape, ambientColor = GarbyColors.Ember, spotColor = GarbyColors.Ember
-            ))
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.dp, GlassBorderBrush, CircleShape)
+            .glassSurface(CircleShape, GlassTier.Floating)
             .padding(ring)
     ) {
         bitmap?.let {
@@ -135,127 +133,106 @@ fun BandBar(
 /** Where the robot is along its route, as far as its state says. */
 enum class RoutePosition { AtBase, ToDestination, AtDestination, ToBase, Stopped, Unknown }
 
-/**
- * Base on the left, the collection point on the right. The state does not report distance,
- * so a moving robot is drawn halfway with its direction. [animate] controls marker transitions;
- * dashes remain static so a parked screen does not generate continuous frames.
- */
+/** The indoor route stays in the same orientation for outbound, return and reverse trips. */
 @Composable
 fun RouteTrack(
-    position: RoutePosition,
+    position: Float?,
+    trailFromBase: Boolean?,
     accent: Color,
     animate: Boolean,
-    description: String,
     modifier: Modifier = Modifier
 ) {
-    val travelling = position == RoutePosition.ToDestination || position == RoutePosition.ToBase
     val reducedEffects = LocalPerformanceProfile.current.reducedEffects
-    val markerFraction = when (position) {
-        RoutePosition.AtBase -> 0f
-        RoutePosition.AtDestination -> 1f
-        RoutePosition.ToDestination, RoutePosition.ToBase, RoutePosition.Stopped -> 0.5f
-        RoutePosition.Unknown -> null
+    val visualPosition = if (reducedEffects || !animate) {
+        rememberUpdatedState(position ?: 0f)
+    } else {
+        animateFloatAsState(position ?: 0f, tween(280), label = "routeMarker")
     }
-    val animatedFraction = if (reducedEffects || !animate) rememberUpdatedState(markerFraction ?: 0.5f) else
-        animateFloatAsState(markerFraction ?: 0.5f, tween(250), label = "routeMarker")
+    val markerFill = remember(accent) {
+        Brush.verticalGradient(listOf(
+            lerp(GarbyColors.NightRaised, accent, 0.25f).copy(alpha = 0.72f),
+            GarbyColors.NightRaised.copy(alpha = 0.83f)
+        ))
+    }
 
-    Column(modifier.clearAndSetSemantics { contentDescription = description }) {
+    Column(modifier) {
         BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-        ) {
-            val edge = 22.dp
-            val trackWidth = maxWidth - edge * 2
-            val markerSize = 38.dp
-            Canvas(Modifier.matchParentSize()) {
-                val y = size.height / 2f
-                val x0 = edge.toPx()
-                val x1 = size.width - edge.toPx()
-                val stroke = 4.dp.toPx()
-                drawLine(
-                    color = Color.White.copy(alpha = if (markerFraction == null) 0.10f else 0.16f),
-                    start = Offset(x0, y),
-                    end = Offset(x1, y),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                    pathEffect = if (markerFraction == null) PathEffect.dashPathEffect(floatArrayOf(10f, 10f)) else null
-                )
-                if (markerFraction != null && position != RoutePosition.AtBase) {
-                    val mx = x0 + (x1 - x0) * animatedFraction.value
-                    val dash = 14.dp.toPx()
-                    val (from, to) = if (position == RoutePosition.ToBase) mx to x1 else x0 to mx
-                    if (to > from) {
-                        drawLine(
-                            brush = Brush.horizontalGradient(
-                                listOf(accent.copy(alpha = 0.25f), accent),
-                                startX = from,
-                                endX = to
-                            ),
-                            start = Offset(from, y),
-                            end = Offset(to, y),
-                            strokeWidth = stroke,
-                            cap = StrokeCap.Round,
-                            pathEffect = if (travelling) {
-                                PathEffect.dashPathEffect(floatArrayOf(dash, dash * 0.6f))
-                            } else {
-                                null
-                            }
-                        )
-                    }
-                }
-                drawCircle(Color.White.copy(alpha = 0.85f), radius = 5.dp.toPx(), center = Offset(x0, y))
-                drawCircle(Color.White.copy(alpha = 0.85f), radius = 5.dp.toPx(), center = Offset(x1, y))
+            Modifier.fillMaxWidth().height(48.dp).clearAndSetSemantics {
+                contentDescription = if (position == null) "Route position unavailable" else
+                    "Route between the Base and the Collection area"
+                if (position != null) stateDescription = "${(position * 1000).roundToInt() / 10}% from the Base"
             }
-            if (markerFraction != null) {
+        ) {
+            val edge = minOf(22.dp, maxWidth / 2)
+            val width = maxWidth - edge * 2
+            val markerSize = 34.dp
+            Canvas(Modifier.matchParentSize()) {
+                val railInset = edge.toPx()
+                val atStart = if (layoutDirection == LayoutDirection.Ltr) railInset else size.width - railInset
+                val atEnd = size.width - atStart
+                val center = size.height * 0.5f
+                val start = Offset(atStart, center)
+                val end = Offset(atEnd, center)
+                val stroke = 4.dp.toPx()
+                drawLine(Color(0x19E8E2F6), start, end, strokeWidth = 16.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color(0x40DCEBFF), start, end, stroke, StrokeCap.Round)
+                if (position != null && trailFromBase != null) {
+                    val x = atStart + (atEnd - atStart) * visualPosition.value
+                    drawLine(accent, if (trailFromBase) start else end, Offset(x, center),
+                        strokeWidth = stroke, cap = StrokeCap.Round)
+                }
+                drawCircle(GarbyColors.NightRaised, radius = 6.dp.toPx(), center = start)
+                drawCircle(GarbyColors.NightRaised, radius = 6.dp.toPx(), center = end)
+                drawCircle(GarbyColors.TextMuted, radius = 3.dp.toPx(), center = start)
+                drawCircle(GarbyColors.TextMuted, radius = 3.dp.toPx(), center = end)
+            }
+            if (position != null) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .offset {
                             IntOffset(
-                                x = (edge + trackWidth * animatedFraction.value - markerSize / 2).roundToPx(),
-                                y = 3.dp.roundToPx()
+                                x = (edge + width * visualPosition.value - markerSize / 2).roundToPx(),
+                                y = ((48.dp - markerSize) / 2).roundToPx()
                             )
                         }
                         .size(markerSize)
-                        .then(if (reducedEffects) Modifier else Modifier.shadow(
-                            10.dp, CircleShape, ambientColor = accent, spotColor = accent
-                        ))
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.72f))))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                        .glassSurface(CircleShape, GlassTier.Clear, fill = markerFill,
+                            rim = SolidColor(accent))
                 ) {
-                    if (position == RoutePosition.Stopped) {
-                        Icon(
-                            Icons.Rounded.PriorityHigh,
-                            contentDescription = null,
-                            tint = GarbyColors.Night,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_stat_garby),
-                            contentDescription = null,
-                            tint = GarbyColors.Night,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_stat_garby),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp)
-        ) {
-            Icon(Icons.Rounded.Home, contentDescription = null, tint = GarbyColors.TextMuted, modifier = Modifier.size(14.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            RouteEndLabel("Base", Icons.Rounded.Home, end = false, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            RouteEndLabel("Collection area", Icons.Rounded.Flag, end = true, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun RouteEndLabel(label: String, icon: ImageVector, end: Boolean, modifier: Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = if (end) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!end) {
+            Icon(icon, contentDescription = null, tint = GarbyColors.TextMuted, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Base", style = MaterialTheme.typography.labelSmall, color = GarbyColors.TextMuted)
-            Spacer(Modifier.weight(1f))
-            Text("Collection point", style = MaterialTheme.typography.labelSmall, color = GarbyColors.TextMuted)
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = GarbyColors.TextMuted,
+            textAlign = if (end) TextAlign.End else TextAlign.Start, modifier = Modifier.weight(1f, fill = false))
+        if (end) {
             Spacer(Modifier.width(4.dp))
-            Icon(Icons.Rounded.Flag, contentDescription = null, tint = GarbyColors.TextMuted, modifier = Modifier.size(14.dp))
+            Icon(icon, contentDescription = null, tint = GarbyColors.TextMuted, modifier = Modifier.size(14.dp))
         }
     }
 }

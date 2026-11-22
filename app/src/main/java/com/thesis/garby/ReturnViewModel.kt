@@ -9,6 +9,8 @@ import com.thesis.garby.performance.GarbyDispatchers
 import com.thesis.garby.realtime.ConnectionState
 import com.thesis.garby.realtime.DeviceStatus
 import com.thesis.garby.realtime.GarbyRealtimeDb
+import com.thesis.garby.realtime.OperatorDb
+import com.thesis.garby.realtime.OperatorStatus
 import com.thesis.garby.realtime.ReturnCommand
 import com.thesis.garby.realtime.ReturnProgress
 import com.thesis.garby.realtime.ReturnReadiness
@@ -42,6 +44,7 @@ sealed interface ReturnNotice {
 
 data class ReturnUiState(
     val status: DeviceStatus? = null,
+    val operator: OperatorStatus? = null,
     val statusLoaded: Boolean = false,
     val cloudConnected: Boolean = false,
     val internetAvailable: Boolean = false,
@@ -57,7 +60,10 @@ data class ReturnUiState(
 /** What the dashboard needs; changes only when the request or the gate changes, not every tick. */
 data class ReturnSummary(
     val progress: ReturnProgress? = null,
-    val canSend: Boolean = false
+    val canSend: Boolean = false,
+    val blockedReason: String? = null,
+    val submitting: Boolean = false,
+    val notice: ReturnNotice? = null
 )
 
 /**
@@ -92,7 +98,9 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
         val cloudConnected: Boolean,
         val internetAvailable: Boolean,
         val latest: ReturnCommand?,
-        val serverOffsetMs: Long
+        val serverOffsetMs: Long,
+        val operator: OperatorStatus? = null,
+        val operatorLoaded: Boolean = false
     )
 
     private data class LocalInputs(
@@ -115,6 +123,14 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
             emit(null)
         }
 
+    private val operatorFlow = OperatorDb.operatorStatus(deviceId)
+        .map<OperatorStatus?, Pair<OperatorStatus?, Boolean>> { it to true }
+        .onStart { emit(null to false) }
+        .catch { error ->
+            if (error is CancellationException) throw error
+            emit(null to false)
+        }
+
     private val remoteInputs = combine(
         statusFlow,
         GarbyRealtimeDb.connectionState.map { it is ConnectionState.Connected }.onStart { emit(false) },
@@ -123,6 +139,8 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
         GarbyRealtimeDb.serverTimeOffsetMs.onStart { emit(0L) }.catch { emit(0L) }
     ) { status, cloud, internet, latest, offset ->
         RemoteInputs(status.first, status.second, cloud, internet, latest, offset)
+    }.combine(operatorFlow) { remote, operator ->
+        remote.copy(operator = operator.first, operatorLoaded = operator.second)
     }
 
     private val localInputs = combine(tracked, submitting, notice) { trackedRequest, busy, lastNotice ->
@@ -136,6 +154,7 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
         val progress = resolveReturnProgress(remote.latest, local.tracked, serverNow)
         ReturnUiState(
             status = remote.status,
+            operator = remote.operator,
             statusLoaded = remote.statusLoaded,
             cloudConnected = remote.cloudConnected,
             internetAvailable = remote.internetAvailable,
@@ -146,7 +165,9 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
                 cloudConnected = remote.cloudConnected,
                 internetAvailable = remote.internetAvailable,
                 returnInFlight = local.submitting || progress?.inFlight == true,
-                nowMs = now
+                nowMs = now,
+                operator = remote.operator,
+                operatorLoaded = remote.operatorLoaded
             ),
             submitting = local.submitting,
             notice = local.notice,
@@ -158,7 +179,7 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS, replayExpirationMillis = 0), ReturnUiState())
 
     val summary: StateFlow<ReturnSummary> = uiState
-        .map { ReturnSummary(it.progress, it.readiness.canSend) }
+        .map { ReturnSummary(it.progress, it.readiness.canSend, it.readiness.blockedReason, it.submitting, it.notice) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS, replayExpirationMillis = 0), ReturnSummary())
 
@@ -170,7 +191,7 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
         if (submitting.value) return
         val readiness = uiState.value.readiness
         if (!readiness.canSend) {
-            notice.value = ReturnNotice.NotSent("GARBY is not ready to return. Nothing was sent.")
+            notice.value = ReturnNotice.NotSent((readiness.blockedReason ?: "GARBY is not ready to return.") + " Nothing was sent.")
             return
         }
         val uid = firebaseAuth.currentUser?.uid?.takeIf { it.isNotBlank() }

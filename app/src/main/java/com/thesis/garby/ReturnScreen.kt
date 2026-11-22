@@ -19,26 +19,27 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Sensors
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,9 +51,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.thesis.garby.realtime.DeviceStatus
+import com.thesis.garby.realtime.GeneralStatus
+import com.thesis.garby.realtime.HealthLevel
+import com.thesis.garby.realtime.PartStatus
+import com.thesis.garby.realtime.RobotParts
+import com.thesis.garby.realtime.worstLevel
 import com.thesis.garby.realtime.ReturnCheck
 import com.thesis.garby.realtime.ReturnCommand
 import com.thesis.garby.realtime.ReturnProgress
@@ -67,18 +74,13 @@ import com.thesis.garby.realtime.robotPresence
 import com.thesis.garby.ui.formatAgo
 import com.thesis.garby.ui.formatCountdown
 import com.thesis.garby.ui.formatTimeOfDay
-import com.thesis.garby.ui.glass.GlassButton
-import com.thesis.garby.ui.glass.GlassButtonStyle
-import com.thesis.garby.ui.glass.GlassDialog
+import com.thesis.garby.ui.healthColor
 import com.thesis.garby.ui.glass.GlassIconButton
 import com.thesis.garby.ui.glass.GlassPanel
 import com.thesis.garby.ui.glass.GlassScaffold
-import com.thesis.garby.ui.glass.GlassShapes
-import com.thesis.garby.ui.glass.GlassTier
 import com.thesis.garby.ui.glass.GlassTopBar
 import com.thesis.garby.ui.glass.IconOrb
 import com.thesis.garby.ui.glass.StatusPill
-import com.thesis.garby.ui.returnCheckBlocker
 import com.thesis.garby.ui.returnCheckLabel
 import com.thesis.garby.ui.returnStageUi
 import com.thesis.garby.ui.robotStateUi
@@ -88,36 +90,23 @@ import com.thesis.garby.ui.theme.GarbyTheme
 @Composable
 fun ReturnScreen(
     viewModel: ReturnViewModel,
-    onBack: () -> Unit
+    operatorViewModel: OperatorViewModel
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var confirming by rememberSaveable { mutableStateOf(false) }
+    val general by operatorViewModel.generalStatus.collectAsStateWithLifecycle()
 
     ReturnContent(
         state = state,
-        onBack = onBack,
-        onSend = { confirming = true },
+        general = general,
         onDismissNotice = viewModel::clearNotice
     )
-
-    if (confirming) {
-        ConfirmReturnDialog(
-            canSend = state.readiness.canSend,
-            onConfirm = {
-                confirming = false
-                viewModel.requestReturn()
-            },
-            onDismiss = { confirming = false }
-        )
-    }
 }
 
 @Composable
 fun ReturnContent(
     state: ReturnUiState,
-    onBack: () -> Unit,
-    onSend: () -> Unit,
-    onDismissNotice: () -> Unit
+    onDismissNotice: () -> Unit,
+    general: GeneralStatus = GeneralStatus()
 ) {
     val robotUi = robotStateUi(state.status?.robotState, state.status?.isReadyToReturn, state.status?.location)
     GlassScaffold(
@@ -125,14 +114,7 @@ fun ReturnContent(
             GlassTopBar(
                 title = "Activity",
                 subtitle = if (state.statusLoaded) robotUi.title else "Loading robot state…",
-                subtitleColor = if (state.statusLoaded) robotUi.color else GarbyColors.TextMuted,
-                navigationIcon = {
-                    GlassIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack
-                    )
-                }
+                subtitleColor = if (state.statusLoaded) robotUi.color else GarbyColors.TextMuted
             )
         }
     ) { padding ->
@@ -168,8 +150,6 @@ fun ReturnContent(
                         }
                     }
                 }
-                item(key = "intro") { IntroCard() }
-                item(key = "send-return") { SendReturnCard(state = state, onSend = onSend) }
                 state.notice?.let { notice ->
                     item(key = "notice") { NoticeCard(notice, onDismissNotice) }
                 }
@@ -177,35 +157,11 @@ fun ReturnContent(
                     item(key = "progress") { ProgressCard(progress, state) }
                 }
                 item(key = "checks") { ReadinessCard(state) }
-                item(key = "safety") { SafetyCard() }
+                // Owner, 2026-11-19: one general status at the bottom, so the phone says what
+                // is missing (the Pi starts and reports even without its LiDAR).
+                item(key = "general-status") { GeneralStatusCard(general) }
             }
         }
-    }
-}
-
-@Composable
-private fun IntroCard() {
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        shape = GlassShapes.Hero,
-        glow = GarbyColors.Ember,
-        contentPadding = PaddingValues(20.dp)
-    ) {
-        IconOrb(Icons.AutoMirrored.Rounded.KeyboardReturn, GarbyColors.EmberGlow, size = 48.dp)
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Send GARBY back to base",
-            style = MaterialTheme.typography.headlineSmall,
-            color = GarbyColors.TextPrimary
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Once the bin has been emptied at the collection point, GARBY drives its calibrated " +
-                "return route. It still stops for people and obstacles and carries on by itself " +
-                "once the path is clear.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = GarbyColors.TextSecondary
-        )
     }
 }
 
@@ -396,12 +352,7 @@ private fun TimelineStep(title: String, detail: String?, state: StepState, showC
 private fun ReadinessCard(state: ReturnUiState) {
     val status = state.status
     GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
-        Text("BEFORE SENDING", style = MaterialTheme.typography.labelSmall, color = GarbyColors.TextMuted)
-        Text(
-            "Every check must pass. The app asks the cloud again just before it writes.",
-            style = MaterialTheme.typography.bodySmall,
-            color = GarbyColors.TextSecondary
-        )
+        Text("Return readiness", style = MaterialTheme.typography.titleSmall, color = GarbyColors.TextPrimary)
         Spacer(Modifier.height(12.dp))
         state.readiness.results.forEach { result ->
             CheckRow(
@@ -455,114 +406,129 @@ private fun CheckRow(label: String, detail: String, passed: Boolean, known: Bool
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.titleSmall, color = GarbyColors.TextPrimary)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted)
+            // "Seen 9 s ago" ticks every second: one line, so the checklist keeps its height.
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun SafetyCard() {
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        tier = GlassTier.Clear,
-        contentPadding = PaddingValues(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
-            IconOrb(Icons.Rounded.Shield, GarbyColors.Info, size = 36.dp)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "The app can only ask. GARBY's own sensors decide every movement, and the emergency " +
-                    "stop on the Pi monitor always wins. If GARBY stops with a route fault, recover it " +
-                    "in person; never resend from the app to move it.",
-                style = MaterialTheme.typography.bodySmall,
-                color = GarbyColors.TextSecondary
-            )
-        }
-    }
-}
-
-@Composable
-private fun SendReturnCard(state: ReturnUiState, onSend: () -> Unit) {
-    val readiness = state.readiness
-    GlassPanel(modifier = Modifier.fillMaxWidth()) {
-        val caption = when {
-            state.submitting -> "Sending the request…"
-            readiness.canSend -> "All checks passed."
-            state.progress?.inFlight == true -> "A return is already in progress."
-            else -> readiness.firstUnmet?.let(::returnCheckBlocker) ?: "Checking…"
-        }
+private fun GeneralStatusCard(general: GeneralStatus) {
+    GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
+        Text("GENERAL STATUS", style = MaterialTheme.typography.labelSmall, color = GarbyColors.TextMuted)
         Text(
-            caption,
+            "What each part last reported. Display only: GARBY's own checks decide every movement.",
             style = MaterialTheme.typography.bodySmall,
-            color = if (readiness.canSend) GarbyColors.Ok else GarbyColors.TextSecondary,
-            modifier = Modifier.padding(horizontal = 6.dp)
-        )
-        Spacer(Modifier.height(10.dp))
-        GlassButton(
-            text = "Send back to base",
-            onClick = onSend,
-            enabled = readiness.canSend,
-            loading = state.submitting,
-            icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun ConfirmReturnDialog(canSend: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    GlassDialog(onDismissRequest = onDismiss) {
-        IconOrb(Icons.AutoMirrored.Rounded.KeyboardReturn, GarbyColors.EmberGlow, size = 48.dp)
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Send GARBY back to base?",
-            style = MaterialTheme.typography.headlineSmall,
-            color = GarbyColors.TextPrimary
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "It will drive the return route from the collection point.",
-            style = MaterialTheme.typography.bodyMedium,
             color = GarbyColors.TextSecondary
         )
-        Spacer(Modifier.height(14.dp))
-        DialogPoint(Icons.Rounded.DeleteOutline, "The bin has been emptied and the hallway is clear.")
-        DialogPoint(Icons.Rounded.Sensors, "It still stops for people and obstacles, and beeps while driving.")
-        DialogPoint(Icons.Rounded.PanTool, "Keep the Pi monitor's emergency stop within reach.")
-        if (!canSend) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "GARBY is no longer ready to return.",
-                style = MaterialTheme.typography.labelLarge,
-                color = GarbyColors.Danger,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
-            )
+        Spacer(Modifier.height(12.dp))
+        val parts = general.parts
+        val message = when {
+            !general.loaded -> "Loading…"
+            !general.reported -> "The Raspberry Pi has not reported yet. Its parts appear here once GARBY starts."
+            parts == null -> "This Raspberry Pi software does not report its parts. Update the Pi to " +
+                "STATUS-20261119 or later."
+            else -> null
         }
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassButton(
-                text = "Cancel",
-                onClick = onDismiss,
-                style = GlassButtonStyle.Secondary,
-                modifier = Modifier.weight(1f)
-            )
-            GlassButton(
-                text = "Send back",
-                onClick = onConfirm,
-                enabled = canSend,
-                modifier = Modifier.weight(1f)
-            )
+        if (message != null || parts == null) {
+            Text(message.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextSecondary)
+        } else {
+            PartGroups(general.piFresh, parts)
         }
     }
 }
 
 @Composable
-private fun DialogPoint(icon: ImageVector, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {
-        Icon(icon, contentDescription = null, tint = GarbyColors.Rose, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextPrimary)
+private fun PartGroups(piFresh: Boolean, parts: RobotParts) {
+    Column {
+        PartGroup(
+            icon = Icons.Rounded.DeveloperBoard,
+            title = "RasPi",
+            caption = if (piFresh) "Reporting" else "Not reporting: last known values",
+            rows = listOf(
+                PartRowUi(Icons.Rounded.Radar, "LiDAR", parts.lidar),
+                PartRowUi(Icons.Rounded.Sensors, "Level and gas sensor", parts.sensors)
+            ),
+            headerLevel = if (piFresh) null else HealthLevel.Unknown
+        )
+        Spacer(Modifier.height(16.dp))
+        PartGroup(
+            icon = Icons.Rounded.Memory,
+            title = "MCU",
+            caption = parts.mcuLink.detail,
+            rows = listOf(
+                PartRowUi(Icons.Rounded.SimCard, "SIM module", parts.sim),
+                PartRowUi(Icons.Rounded.Explore, "MPU", parts.mpu),
+                PartRowUi(Icons.Rounded.Settings, "Motor drivers", parts.motors),
+                PartRowUi(Icons.Rounded.Scale, "Load cell", parts.loadCell)
+            ),
+            headerLevel = parts.mcuLink.level.takeIf { it != HealthLevel.Ok }
+        )
     }
+}
+
+private data class PartRowUi(val icon: ImageVector, val title: String, val part: PartStatus)
+
+@Composable
+private fun PartGroup(
+    icon: ImageVector,
+    title: String,
+    caption: String,
+    rows: List<PartRowUi>,
+    headerLevel: HealthLevel?
+) {
+    val level = headerLevel ?: worstLevel(rows.map { it.part.level })
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconOrb(icon, healthColor(level), size = 32.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = GarbyColors.TextPrimary)
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted)
+        }
+        StatusPill(partLevelLabel(level), healthColor(level))
+    }
+    Spacer(Modifier.height(4.dp))
+    rows.forEach { row -> PartRow(row) }
+}
+
+@Composable
+private fun PartRow(row: PartRowUi) {
+    val color = healthColor(row.part.level)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, top = 7.dp, bottom = 7.dp)
+            .semantics(mergeDescendants = true) { stateDescription = partLevelLabel(row.part.level) }
+    ) {
+        Icon(row.icon, contentDescription = null, tint = GarbyColors.TextMuted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(row.title, style = MaterialTheme.typography.titleSmall, color = GarbyColors.TextPrimary)
+            Text(row.part.detail, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted,
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = when (row.part.level) {
+                HealthLevel.Ok -> Icons.Rounded.CheckCircle
+                HealthLevel.Caution -> Icons.Rounded.Info
+                HealthLevel.Fault -> Icons.Rounded.ErrorOutline
+                HealthLevel.Unknown -> Icons.Rounded.Schedule
+            },
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+private fun partLevelLabel(level: HealthLevel): String = when (level) {
+    HealthLevel.Ok -> "OK"
+    HealthLevel.Caution -> "Check"
+    HealthLevel.Fault -> "Problem"
+    HealthLevel.Unknown -> "Unknown"
 }
 
 private const val PREVIEW_NOW = 1_763_000_000_000L
@@ -593,7 +559,7 @@ private fun previewReturnState(progress: ReturnProgress?): ReturnUiState {
 @Composable
 private fun ReturnReadyPreview() {
     GarbyTheme {
-        ReturnContent(previewReturnState(null), onBack = {}, onSend = {}, onDismissNotice = {})
+        ReturnContent(previewReturnState(null), onDismissNotice = {})
     }
 }
 
@@ -609,8 +575,6 @@ private fun ReturnInProgressPreview() {
     GarbyTheme {
         ReturnContent(
             previewReturnState(ReturnProgress(command, ReturnStage.Returning, ownRequest = true, ownRequestReplaced = false)),
-            onBack = {},
-            onSend = {},
             onDismissNotice = {}
         )
     }
@@ -630,8 +594,6 @@ private fun ReturnFailedPreview() {
         ReturnContent(
             previewReturnState(ReturnProgress(command, ReturnStage.Failed, ownRequest = true, ownRequestReplaced = false))
                 .copy(notice = ReturnNotice.NotSent("GARBY's Pi heartbeat is stale. Nothing was sent.")),
-            onBack = {},
-            onSend = {},
             onDismissNotice = {}
         )
     }

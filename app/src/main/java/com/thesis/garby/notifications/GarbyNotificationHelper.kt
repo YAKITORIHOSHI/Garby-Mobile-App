@@ -10,6 +10,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.thesis.garby.MainActivity
 import com.thesis.garby.R
+import com.thesis.garby.realtime.AlertKind
+import com.thesis.garby.realtime.RobotAlert
 
 object GarbyNotificationHelper {
     const val CHANNEL_ID = "garby_status_channel"
@@ -20,13 +22,16 @@ object GarbyNotificationHelper {
     private const val GROUP_KEY_GARBY = "com.thesis.garby.GARBY_ALERTS"
     private const val SUMMARY_ID = 1000
 
+    /** One notification slot per [AlertKind] (RobotAlertWatcher), clear of showNotification's 1002..11001. */
+    private const val ALERT_ID_BASE = 20_000
+
     fun createNotificationChannel(context: Context) {
         val channel = NotificationChannel(
             CHANNEL_ID,
             "GARBY run and status alerts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Runs, arrival at the collection point and robot status changes"
+            description = "Runs, arrivals, a blocked route, the emergency stop and lost reports"
             enableVibration(true)
         }
         val notificationManager =
@@ -47,6 +52,29 @@ object GarbyNotificationHelper {
     }
 
     fun showNotification(context: Context, title: String, body: String) {
+        post(context, (System.currentTimeMillis() % 10000).toInt() + 1002, title, body, onlyAlertOnce = false)
+    }
+
+    /**
+     * An alert in its kind's own slot: later news replaces it. A Blocked alert whose reason
+     * changes is updated silently; every other kind sounds each time it is posted.
+     */
+    fun showAlert(context: Context, alert: RobotAlert) {
+        post(context, alertId(alert.kind), alert.title, alert.text,
+            onlyAlertOnce = alert.kind == AlertKind.Blocked)
+    }
+
+    fun cancelAlert(context: Context, kind: AlertKind) {
+        NotificationManagerCompat.from(context).cancel(alertId(kind))
+    }
+
+    fun cancelAlerts(context: Context) {
+        AlertKind.entries.forEach { cancelAlert(context, it) }
+    }
+
+    private fun alertId(kind: AlertKind) = ALERT_ID_BASE + kind.ordinal
+
+    private fun post(context: Context, notificationId: Int, title: String, body: String, onlyAlertOnce: Boolean) {
         createNotificationChannel(context)
 
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -73,6 +101,7 @@ object GarbyNotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pendingIntent)
             .setGroup(GROUP_KEY_GARBY)
+            .setOnlyAlertOnce(onlyAlertOnce)
             .setAutoCancel(true)
 
         val summaryBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -87,7 +116,6 @@ object GarbyNotificationHelper {
 
         try {
             with(NotificationManagerCompat.from(context)) {
-                val notificationId = (System.currentTimeMillis() % 10000).toInt() + 1002
                 notify(notificationId, builder.build())
                 notify(SUMMARY_ID, summaryBuilder.build())
             }
