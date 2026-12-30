@@ -61,11 +61,12 @@ internal fun DrawScope.label(
 }
 
 /**
- * GARBY cut open: the sensor in the lid, the room it measures down to the trash, and the line from
- * which the robot counts the bin as full. One dp is one centimetre.
+ * GARBY cut open: the sensor in the lid, the room it measures down to the trash, and the line up to
+ * which the trash may come before the robot counts the bin as full. One dp is one centimetre.
+ * [bands]: where each colour of the scale ends, from the sensor down; the first is the full zone.
  */
 @Composable
-fun BinGauge(level: Float?, noEcho: Boolean, color: Color, modifier: Modifier = Modifier) {
+fun BinGauge(level: Float?, noEcho: Boolean, color: Color, bands: List<Pair<Float, Color>>, modifier: Modifier = Modifier) {
     val room by gliding((level ?: ExecutorThresholds.BIN_DEPTH_CM).coerceAtMost(ExecutorThresholds.BIN_DEPTH_CM))
     val measurer = rememberTextMeasurer()
     Canvas(modifier.fillMaxWidth().height(GAUGE_HEIGHT)) {
@@ -97,17 +98,20 @@ fun BinGauge(level: Float?, noEcho: Boolean, color: Color, modifier: Modifier = 
         drawRoundRect(wall, Offset(x - 40.dp.toPx(), 5.dp.toPx()), Size(80.dp.toPx(), 7.dp.toPx()), CornerRadius(3.5.dp.toPx()))
         drawCircle(GarbyColors.Info, 3.5.dp.toPx(), Offset(x, top - 1.dp.toPx()))
 
-        for (at in 0..10) {
-            val y = top + at * 10 * cm
-            val from = x + half(y) + 3.dp.toPx()
-            drawLine(GarbyColors.TextMuted.copy(alpha = 0.5f), Offset(from, y),
-                Offset(from + (if (at % 5 == 0) 6 else 3).dp.toPx(), y), 1.dp.toPx())
+        fun beside(y: Float, gap: Int) = Offset(x + half(y) + gap.dp.toPx(), y)
+        var above = top
+        for ((end, zone) in bands) {
+            val below = top + end * cm
+            drawLine(zone.copy(alpha = if (level == null) 0.35f else 0.95f), beside(above, 6), beside(below, 6), 4.dp.toPx())
+            above = below
         }
-        val full = top + ExecutorThresholds.BIN_FULL_DISTANCE_CM * cm
-        drawLine(Color.White, Offset(x - half(full) - 4.dp.toPx(), full), Offset(x + half(full) + 11.dp.toPx(), full),
+        val limit = bands.first().first
+        val full = top + limit * cm
+        drawLine(Color.White, Offset(x - half(full) - 4.dp.toPx(), full), beside(full, 12),
             2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())))
-        label(measurer, "Full", 12.dp, Color.White, Offset(x + half(full) + 14.dp.toPx(), full), FontWeight.SemiBold, alignX = 0f)
-        if (noEcho) label(measurer, "?", 30.dp, Color.White, Offset(x, (top + floor) / 2f), FontWeight.Bold)
+        label(measurer, "Full", 12.dp, Color.White, beside(full, 15), FontWeight.SemiBold, alignX = 0f)
+        label(measurer, "${limit.toInt()} cm", 10.dp, GarbyColors.TextSecondary, beside(full, 15) + Offset(0f, 13.dp.toPx()), alignX = 0f)
+        if (noEcho) label(measurer, "?", 30.dp, Color.White, Offset(x, (full + floor) / 2f), FontWeight.Bold)
     }
 }
 

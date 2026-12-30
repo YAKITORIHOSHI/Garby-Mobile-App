@@ -2,7 +2,7 @@ package com.thesis.garby.realtime
 
 /** Thresholds displayed from the executor's bin level and load dispatch rules. */
 object ExecutorThresholds {
-    const val BIN_FULL_DISTANCE_CM = 90f  // owner, 2026-12-03 (was 40)
+    const val BIN_FULL_DISTANCE_CM = 40f  // owner, 2026-12-31 (90 since 2026-12-03)
     const val LOAD_TRIGGER_KG = 4.0f
 
     /** Heavier readings are treated as invalid by the executor. */

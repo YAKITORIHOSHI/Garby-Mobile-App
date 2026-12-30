@@ -226,10 +226,11 @@ clearance.
   BLE down). A route track shows base, collection point and the robot's position by state.
 - **Presence** from the Pi heartbeat (`lastSeen`, every 30 s): live up to 90 s, then the state is
   shown as "Last known". This is re-evaluated every 5 s, so a silent Pi cannot stay "online".
-- **Bin and air** show timestamped sensor readings. The Bin card marks a usable echo at 90 cm
-  or less as full and shows **No echo** when the board reports a timeout.
+- **Bin and air** show timestamped sensor readings. The level is the robot's steady one: the middle
+  echo of the last 15 s (`bin_level()` in `RasPi/bridge_core.py`). The Bin card marks 40 cm or less as full,
+  asks to check the bin beyond 110 cm and says **Not seen** when the robot reports no echo (`noEchoAt`).
   The weight card shows its own threshold at 4.00 kg and treats readings above 20 kg as out
-  of range. The robot confirms three bin echoes or two weight samples before automatic disposal.
+  of range. The robot wants 10 s at a limit before it leaves the Base by itself.
   The Air card shows the three gas values against the robot's alarm limits (`ExecutorThresholds`, the same
   numbers as `RasPi/bridge_core.py`): 700 on one sensor, or MQ4 400, MQ137 400 and MQ135 500 together. The
   values are for display; GARBY's own report decides whether there is an alarm. Gas calibration is

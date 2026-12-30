@@ -80,15 +80,15 @@ class DashboardIndicatorsTest {
     }
 
     @Test
-    fun fillThresholdIncludesNinetyCentimetresAndRequiresAFreshUsableEcho() {
-        val atThreshold = liveState().copy(level = reading(90f))
+    fun fillThresholdIncludesFortyCentimetresAndRequiresAFreshUsableEcho() {
+        val atThreshold = liveState().copy(level = reading(40f))
         assertEquals(SectionIndicator("Time to empty the bin", Severity.Elevated), binIndicator(atThreshold))
         for (noFill in listOf(
-            atThreshold.copy(level = reading(90.01f)),
+            atThreshold.copy(level = reading(40.01f)),
             atThreshold.copy(level = reading(0f)),
             atThreshold.copy(level = reading(999f, noEcho = true)),
-            atThreshold.copy(level = reading(89f, stale = true)),
-            atThreshold.copy(level = reading(89f, ageMs = 91_000L)),
+            atThreshold.copy(level = reading(39f, stale = true)),
+            atThreshold.copy(level = reading(39f, ageMs = 91_000L)),
             atThreshold.copy(connection = ConnectionState.Disconnected)
         )) {
             assertNotEquals("Time to empty the bin", binIndicator(noFill).label)
@@ -107,13 +107,15 @@ class DashboardIndicatorsTest {
     fun triggersSayWhatIsLeftUntilTheRobotsLimit() {
         fun bin(level: Float, weight: Float) =
             binTriggers(liveState().copy(level = reading(level), weight = reading(weight)), Locale.ENGLISH)
-        assertEquals(listOf("93 cm", "3.2 kg"), bin(93f, 3.2f).map { it.shown })
+        assertEquals(listOf("43 cm", "3.2 kg"), bin(43f, 3.2f).map { it.shown })
         assertEquals(listOf("3 cm more trash until the bin counts as full", "0.8 kg more until the bin counts as full"),
-            bin(93f, 3.2f).map { it.left })
+            bin(43f, 3.2f).map { it.left })
         assertEquals(listOf("Less than 1 cm more trash until the bin counts as full",
-            "Less than 0.1 kg more until the bin counts as full"), bin(90.4f, 3.97f).map { it.left })
-        assertEquals(List(2) { "Limit reached: the bin counts as full" }, bin(90f, 4f).map { it.left })
-        assertEquals(Severity.High, bin(93f, 20.01f).last().severity)
+            "Less than 0.1 kg more until the bin counts as full"), bin(40.4f, 3.97f).map { it.left })
+        assertEquals(List(2) { "Limit reached: the bin counts as full" }, bin(40f, 4f).map { it.left })
+        assertEquals(Severity.High, bin(43f, 20.01f).last().severity)
+        // The owner's screenshot of 2026-12-31 said "Full" here, at the 90 cm limit of December 3.
+        assertEquals("Has room" to Severity.Normal, bin(66f, 0f).first().let { it.word to it.severity })
         // Farther than the bin is deep: not a bin with room (owner's room, 2026-12-31: 60 to 138 cm by turns).
         assertEquals("Has room", bin(110f, 0f).first().word)
         assertEquals("Check the bin" to Severity.Elevated, bin(110.1f, 0f).first().let { it.word to it.severity })
@@ -132,7 +134,7 @@ class DashboardIndicatorsTest {
         val old = liveState().copy(level = reading(999f, noEcho = true), mq4 = SensorReadingUiState(isLoading = false),
             weight = reading(0f, ageMs = 26 * 86_400_000L, stale = true))
         val (level, weight) = binTriggers(old, Locale.ENGLISH)
-        assertEquals("No echo: the trash is too close or too far away", level.left)
+        assertEquals("The sensor sees nothing. Is the bin full to the top, out of its place or its lid open?", level.left)
         assertEquals("—" to "No reading now. Last: 0.0 kg, 26 d ago", weight.shown to weight.left)
         assertEquals("No reading now", gasTriggers(old, Locale.ENGLISH).first().left)
         for (trigger in listOf(level, weight, gasTriggers(old, Locale.ENGLISH).first())) {

@@ -14,7 +14,7 @@ class ThresholdsTest {
         assertFalse(isUsableBinDistance(0f))
         assertFalse(isUsableBinDistance(999f))
         assertTrue(isUsableBinDistance(40f))
-        assertEquals(90f, ExecutorThresholds.BIN_FULL_DISTANCE_CM)
+        assertEquals(40f, ExecutorThresholds.BIN_FULL_DISTANCE_CM)
     }
 
     @Test

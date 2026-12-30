@@ -556,7 +556,7 @@ private fun BinCard(state: DeviceUiState) {
     GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         CardHead(Icons.Rounded.DeleteOutline, "Bin", binIndicator(state))
         Gauges(
-            { BinGauge(level.value, state.hasFreshBinNoEcho(), triggerColor(level)); GaugeText(level) },
+            { BinGauge(level.value, state.hasFreshBinNoEcho(), triggerColor(level), dialBands(level)); GaugeText(level) },
             { ScaleDial(weight.value, ExecutorThresholds.LOAD_TRIGGER_KG, dialBands(weight)); GaugeText(weight) }
         )
         GaugeRule("When a limit is reached for 10 seconds, GARBY sounds its alarm and leaves the Base by itself.")

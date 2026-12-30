@@ -27,10 +27,15 @@ Owner's list of 2026-12-24.
 - **Sensors to read at a glance** (owner, 2026-12-31: "it was too plain"). Home draws the bin with its trash
   and the line where it counts as full, a scale with its hand, and a dial for each of the three gas sensors.
   Each shows the live value, a word for it ("Has room", "Nearly full", "Raised"), the limit the robot itself
-  uses and what is left until it: level 90 cm, weight 4 kg, gas 700 on one sensor or MQ4 400, MQ137 400 and
+  uses and what is left until it: level 40 cm, weight 4 kg, gas 700 on one sensor or MQ4 400, MQ137 400 and
   MQ135 500 together. A level deeper than the bin says "Check the bin". A sensor without a new reading says
   so with its last value; before, the old weight looked live while the controllers were off. The gas cards
   under Developer have the same limits.
+- **The "Full" line makes sense and the level holds still** (owner, 2026-12-31: "why is it there? And why
+  everytime it keeps vanishing and not stable"). The robot's limit is 40 cm again. At 90 cm the line lay almost on
+  the floor, and a bin with 66 cm of room said "Full". The bin has a coloured scale beside it now, with the zone in
+  which it counts as full. Robot software `BINLEVEL-20261231` sends the middle of the echoes of the last 15
+  seconds; older software sends each single echo, and the trash then jumps and vanishes.
 - **STOP at the Base, said plainly.** Help promised that the red STOP "keeps it stopped". At the Base the robot
   itself releases a STOP that was on before a full bin or a gas alarm, and leaves after the alarm (owner's rule,
   2026-12-03). Help and Home say so now, and to turn GARBY off before working on it.

@@ -99,7 +99,7 @@ fun binTriggers(state: DeviceUiState, locale: Locale): List<TriggerUi> {
                 else -> "Has room"
             },
             left = when {
-                state.hasFreshBinNoEcho() -> "No echo: the trash is too close or too far away"
+                state.hasFreshBinNoEcho() -> "The sensor sees nothing. Is the bin full to the top, out of its place or its lid open?"
                 level == null -> state.level.missing(state, ::isUsableBinDistance, cm)
                 deeper -> "Deeper than the bin: is its lid closed and the bin in its place?"
                 level <= full -> "Limit reached: the bin counts as full"
