@@ -31,6 +31,9 @@ Owner's list of 2026-12-24.
   MQ135 500 together. A level deeper than the bin says "Check the bin". A sensor without a new reading says
   so with its last value; before, the old weight looked live while the controllers were off. The gas cards
   under Developer have the same limits.
+- **STOP at the Base, said plainly.** Help promised that the red STOP "keeps it stopped". At the Base the robot
+  itself releases a STOP that was on before a full bin or a gas alarm, and leaves after the alarm (owner's rule,
+  2026-12-03). Help and Home say so now, and to turn GARBY off before working on it.
 - **LiDAR on Status.** It said "check" while the Map was fine. With robot software `SIDETILT-20261224` it
   follows the scans.
 - **Seen on rendered pages and corrected:** "Developer" broke in two in the dock, a stopped trip was marked

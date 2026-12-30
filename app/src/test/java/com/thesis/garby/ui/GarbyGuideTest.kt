@@ -18,7 +18,8 @@ class GarbyGuideTest {
         assertTrue(GarbyGuide.steps.all { step ->
             step.title.isNotBlank() && step.points.isNotEmpty() && step.points.all { it.text.isNotBlank() }
         })
-        for (words in listOf("Base", "Collection area", "Turn GARBY off", "Release the STOP", "Return to Base", "STOPPED")) {
+        for (words in listOf("Base", "Collection area", "Turn GARBY off", "Release the STOP", "Return to Base", "STOPPED",
+            "still starts a trip, even with STOP on")) {
             assertTrue(words, text.contains(words))
         }
     }

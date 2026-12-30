@@ -82,11 +82,13 @@ object GarbyGuide {
         Step(
             Section.WhenSomethingHappens, Topic.RedStop, "Use the red STOP",
             listOf(
-                Point("The red STOP is on every page. It stops GARBY at once and keeps it stopped."),
+                Point("The red STOP is on every page. It stops GARBY at once."),
                 Point("Wait for STOPPED, then choose on Home:"),
                 Point("GARBY drives on from there.", label = "Continue the trip"),
                 Point("GARBY drives back to where the trip began.", label = "Go back to the start"),
-                Point("GARBY stays there. The supervisor helps to bring it back.", label = "End the trip here")
+                Point("GARBY stays there. The supervisor helps to bring it back.", label = "End the trip here"),
+                Point("At the Base, a full bin or a gas alarm still starts a trip, even with STOP on."),
+                Point("Before you work on GARBY, turn it off on Home and switch off its power.")
             ),
             note = "If somebody moved GARBY by hand, do not continue and do not go back: ask the supervisor. The " +
                 "app needs the internet, so keep the STOP on the robot within reach too."

@@ -54,6 +54,11 @@ class HomePresentationTest {
             nextStepText(action, OperatorStatus(robotState = state), online, reports)
         assertTrue(text(HomeAction.AskSupervisor, "FAULT").contains("red STOP"))
         assertTrue(text(HomeAction.AskSupervisor).contains("supervisor"))
+        // At the Base the robot releases an earlier STOP for a full bin: the app may not promise that it holds.
+        fun stopped(place: RobotLocation) =
+            nextStepText(HomeAction.AfterStop, OperatorStatus(emergencyStopped = true, route = RouteStatus(place = place)), true, true)
+        assertTrue(stopped(RobotLocation.PointA).contains("Turn GARBY off before you work on it"))
+        assertFalse(stopped(RobotLocation.PointB).contains("starts a trip"))
         // Switched off at the Base, Home still said "You can also send it now".
         for (action in HomeAction.entries) {
             assertTrue(text(action, reports = false).contains("Switch it on"))

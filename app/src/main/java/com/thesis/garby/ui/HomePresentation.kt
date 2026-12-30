@@ -53,9 +53,13 @@ fun nextStepText(action: HomeAction, operator: OperatorStatus?, phoneOnline: Boo
         else -> "Time to empty the bin. GARBY waits: ${operator.alarmWaits}."
     }
     action == HomeAction.Return -> "Change the bag and close the bin. Then send GARBY back."
-    action == HomeAction.AfterStop ->
-        if (stopChoices(operator).size > 1) "GARBY stands still. What should it do now?"
-        else "GARBY stands still. When everything is clear, release the STOP."
+    action == HomeAction.AfterStop -> when {
+        stopChoices(operator).size > 1 -> "GARBY stands still. What should it do now?"
+        // The robot's own rule (owner, 2026-12-03): at the Base an alarm releases a STOP that was on before it.
+        operator?.route?.place == RobotLocation.PointA -> "GARBY stands still, but a full bin or a gas alarm still starts " +
+            "a trip. Turn GARBY off before you work on it. When everything is clear, release the STOP."
+        else -> "GARBY stands still. When everything is clear, release the STOP."
+    }
     action == HomeAction.Wait -> "GARBY is on its way. It waits by itself when something is in front of it. " +
         "Press the red STOP if it must stop."
     // GARBY stands somewhere else than at an end.

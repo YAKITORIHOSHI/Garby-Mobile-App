@@ -43,7 +43,8 @@ Pi monitor's emergency stop always decide whether it moves.
   the robot's own words for each scan.
 - The red **STOP** stands above the tabs on every page. It works only while this phone, the Pi and the
   controllers are online, and shows STOPPED only after GARBY confirmed it. It needs the internet, so
-  keep a way to stop the robot at the robot.
+  keep a way to stop the robot at the robot. At the Base a full bin or a gas alarm releases a STOP that was
+  on before it (the robot's own rule since 2026-12-03): turn GARBY off before you work on it.
 - **Notifications** tell when GARBY arrives, waits, needs help or has a full bin, for as long as Android
   keeps the app running in the background. A closed app gets none.
 
