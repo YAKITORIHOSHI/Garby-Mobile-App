@@ -70,18 +70,18 @@ fun disposalBlockReason(
     operatorLoaded: Boolean = true
 ): String? = when {
     !internetAvailable -> "Connect this phone to the internet."
-    !cloudConnected -> "Waiting for the cloud connection."
-    !disposal.loaded || disposal.error != null -> "Waiting for manual disposal status."
-    disposal.submitting -> "Sending manual disposal request…"
-    disposal.command?.unresolved == true -> "A manual disposal request is still waiting for confirmation."
-    status == null || !isFreshTimestamp(status.lastSeenMs, nowMs) -> "Waiting for a fresh GARBY report."
+    !cloudConnected -> "Connecting to GARBY…"
+    !disposal.loaded || disposal.error != null -> "Checking the last request…"
+    disposal.submitting -> "Sending to GARBY…"
+    disposal.command?.unresolved == true -> "GARBY has not answered the last request yet."
+    status == null || !isFreshTimestamp(status.lastSeenMs, nowMs) -> "GARBY is not reporting. Is it switched on?"
     routeRequestBlockReason(operator, operatorLoaded, nowMs, returning = false) != null ->
         routeRequestBlockReason(operator, operatorLoaded, nowMs, returning = false)
-    status.robotState != RobotState.Idle -> "GARBY must be idle at base."
-    status.bleConnected != true -> "Waiting for GARBY's controller connection."
+    status.robotState != RobotState.Idle -> "GARBY must be parked at the Base."
+    status.bleConnected != true -> "GARBY's parts are still connecting. Wait a moment."
     status.manualDisposalReady != true || status.manualDisposalUpdatedAtMs <= 0L ||
         nowMs - status.manualDisposalUpdatedAtMs !in -5_000L..15_000L ->
-        "Waiting for GARBY to confirm it is ready for manual disposal."
+        "GARBY is getting ready. Wait a moment."
     else -> null
 }
 
@@ -89,18 +89,18 @@ fun disposalMessage(command: DisposalCommand?, nowMs: Long): String? = command?.
     when (it.status) {
         DisposalStatus.Pending, DisposalStatus.Dispatching ->
             if (nowMs - it.requestedAtMs > 45_000L) {
-                "No confirmation yet. Check GARBY before trying again."
-            } else "Request sent. Waiting for GARBY to accept it."
-        DisposalStatus.Accepted -> "Accepted by GARBY. Follow the robot status for arrival."
-        DisposalStatus.Unconfirmed -> "Delivery not confirmed. Check GARBY before trying again."
-        DisposalStatus.Unknown -> "Request status unavailable. Check GARBY."
+                "GARBY has not answered. Check GARBY before you try again."
+            } else "Sent. Waiting for GARBY to start."
+        DisposalStatus.Accepted -> "GARBY took the trip."
+        DisposalStatus.Unconfirmed -> "GARBY did not answer. Check GARBY before you try again."
+        DisposalStatus.Unknown -> "The last request cannot be read. Check GARBY."
         DisposalStatus.Failed -> when (it.reason) {
-            "emergency_stop", "EMERGENCY_STOP" -> "Rejected: emergency stop is active."
-            "not_ready", "NOT_READY", "NOT_IDLE" -> "Rejected: GARBY is no longer ready or idle."
-            "invalid_or_expired_request" -> "Request expired or was invalid. Nothing was started by this request."
-            "ROUTE_FAULT" -> "Rejected: GARBY needs supervised recovery at the robot."
-            "MOTORS_UNAVAILABLE" -> "Rejected: motor outputs are unavailable."
-            else -> "Manual disposal was rejected. Check GARBY before retrying."
+            "emergency_stop", "EMERGENCY_STOP" -> "Not started: the red STOP is on."
+            "not_ready", "NOT_READY", "NOT_IDLE" -> "Not started: GARBY was not ready."
+            "invalid_or_expired_request" -> "Not started: the request came too late."
+            "ROUTE_FAULT" -> "Not started: GARBY needs the supervisor."
+            "MOTORS_UNAVAILABLE" -> "Not started: the motors are not ready."
+            else -> "Not started. Check GARBY before you try again."
         }
     }
 }

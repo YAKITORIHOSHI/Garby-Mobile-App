@@ -71,7 +71,7 @@ class OperatorModelsTest {
     fun benchTestsAndNudgesFollowThePisOwnDeveloperReadiness() {
         // 2026-11-18: the phone used to offer tests the Pi refuses (a route running, not idle).
         val starts = OperatorAction.entries.filter { it.isBenchTest || it.isNudge }
-        val reason = "Emergency stop is on. Release it on the Controls tab first."
+        val reason = "Emergency stop is on. Release it first."
         for (action in starts) {
             assertNull(action.name, block(action, ready().copy(developerEnabled = true)))
             assertEquals(action.name, reason, block(action, ready().copy(developerBlocked = reason)))
@@ -117,10 +117,10 @@ class OperatorModelsTest {
         assertNull(block(OperatorAction.DevRunContinue, idle.copy(developerRun = partway.copy(place = RunPlace.Start))))
         // After an emergency stop the Pi releases it first, as its own buttons do.
         val stopped = ready(stopped = true, canRelease = true).copy(developerRun = partway,
-            developerBlocked = "Emergency stop is on. Release it on the Controls tab first.")
+            developerBlocked = "Emergency stop is on. Release it first.")
         assertNull(block(OperatorAction.DevRunContinue, stopped))
         assertNull(block(OperatorAction.DevRunUndo, stopped))
-        assertEquals("Emergency stop is on. Release it on the Controls tab first.",
+        assertEquals("Emergency stop is on. Release it first.",
             block(OperatorAction.DevRunContinue, stopped.copy(canRelease = false)))
         // Discard only forgets: allowed while stopped, never while the list moves.
         assertNull(block(OperatorAction.DevRunClear, stopped.copy(canRelease = false)))
@@ -166,9 +166,9 @@ class OperatorModelsTest {
             block(OperatorAction.DevRunStart, idle.copy(developerRun = partway.copy(running = true))))
         assertEquals("Update GARBY's robot software for RunStart from the phone.",
             block(OperatorAction.DevRunStart, idle.copy(developerRun = null)))
-        assertEquals("Emergency stop is on. Release it on the Controls tab first.",
+        assertEquals("Emergency stop is on. Release it first.",
             block(OperatorAction.DevRunStart, idle.copy(developerEnabled = false,
-                developerBlocked = "Emergency stop is on. Release it on the Controls tab first.")))
+                developerBlocked = "Emergency stop is on. Release it first.")))
     }
 
     @Test
@@ -209,13 +209,13 @@ class OperatorModelsTest {
     fun releaseContinueAndReverseFollowTheControllersOwnPermissions() {
         val stopped = ready(stopped = true, canRelease = true)
         assertNull(block(OperatorAction.Release, stopped))
-        assertEquals("No stopped route to continue.", block(OperatorAction.Continue, stopped))
-        assertEquals("No stopped route to reverse.", block(OperatorAction.Reverse, stopped))
+        assertEquals("There is no stopped trip to continue.", block(OperatorAction.Continue, stopped))
+        assertEquals("There is no stopped trip to go back on.", block(OperatorAction.Reverse, stopped))
         assertNull(block(OperatorAction.Continue, stopped.copy(canContinue = true)))
         assertNull(block(OperatorAction.Reverse, stopped.copy(canReverse = true)))
         val running = ready(stopped = false)
-        assertEquals("Only after a confirmed emergency stop.", block(OperatorAction.Release, running))
-        assertEquals("Only after a confirmed emergency stop.", block(OperatorAction.Continue, running))
+        assertEquals("Only after the red STOP.", block(OperatorAction.Release, running))
+        assertEquals("Only after the red STOP.", block(OperatorAction.Continue, running))
         assertNotNull(block(OperatorAction.Reboot, running))
         // Unknown stop state is not "stopped".
         assertNotNull(block(OperatorAction.Release, ready(stopped = null)))
@@ -223,7 +223,7 @@ class OperatorModelsTest {
 
     @Test
     fun piPowerFollowsThePisOwnRule() {
-        // Danger tab (owner, 2026-11-18): the Pi decides (can_power_pi); the phone only explains.
+        // Turning the Pi off (owner, 2026-11-18): the Pi decides (can_power_pi); the phone only explains.
         val stopped = ready(stopped = true).copy(canPowerPi = true)
         for (action in listOf(OperatorAction.PiReboot, OperatorAction.PiShutdown)) {
             assertTrue(action.isPiPower)
@@ -232,17 +232,17 @@ class OperatorModelsTest {
             // Without a controller link the Pi latches the stop itself, so it may still allow it.
             assertNull(action.name, block(action, stopped.copy(connected = false, supported = false,
                 emergencyStopped = null)))
-            assertEquals("Apply the emergency stop first; the controllers must confirm it.",
+            assertEquals("Press the red STOP first, or wait until GARBY is parked.",
                 block(action, ready(stopped = false).copy(canPowerPi = false)))
-            assertEquals("Waiting for the controllers to confirm the emergency stop.",
+            assertEquals("GARBY is getting ready. Wait a moment.",
                 block(action, ready(stopped = null).copy(supported = false, canPowerPi = false)))
-            assertEquals("The Pi is still finishing the last action.",
+            assertEquals("GARBY is still busy with the last request.",
                 block(action, stopped.copy(canPowerPi = false, pending = true)))
             assertEquals("Stop state storage failed; restart/release unavailable",
                 block(action, stopped.copy(canPowerPi = false,
                     message = "Stop state storage failed; restart/release unavailable")))
             // Older Pi software sends no canPowerPi: never offered.
-            assertEquals("Update GARBY's robot software to shut down or reboot the Pi from the phone.",
+            assertEquals("Update GARBY's robot software to turn it off from the phone.",
                 block(action, ready(stopped = true)))
             assertNotNull(block(action, stopped, busy = true))
             assertNotNull(block(action, stopped, online = false))
@@ -398,6 +398,63 @@ class OperatorModelsTest {
     }
 
     @Test
+    fun frontRangeKeepsUnknownSeparateFromNoTargetAndExpiresIndependently() {
+        val raw = mapOf(
+            "state" to "ready", "ageMs" to 300L, "frontCm" to 30.0,
+            "mm" to listOf(-1L, 0L, 680L, 950L, 0L, 815L, -1L), "nudge" to "right"
+        )
+        val scan = checkNotNull(decodeFrontRange(raw))
+        assertEquals(950, scan.aheadMm)
+        assertEquals(-1, scan.distancesMm[0])
+        assertEquals(0, scan.distancesMm[1])
+        assertEquals("right", scan.nudge)
+        assertTrue(scan.isFresh(now, now - 1_300L))
+        assertFalse(scan.isFresh(now, now - 1_301L))
+        assertNull(decodeFrontRange(raw + ("state" to "fault")))
+        assertNull(decodeFrontRange(raw + ("mm" to List(7) { 4001 })))
+        assertNull(decodeFrontRange(raw + ("mm" to List(6) { 0 })))
+        assertNull(decodeFrontRange(null))
+    }
+
+    @Test
+    fun routeOpticalProfileOnlyJoinsAdjacentReturnsAtSimilarDepth() {
+        val profile = listOf(-1, -1, 0, 460, -1, 500, 510, 720, 550, 600, -1, 0, 0, -1, -1)
+        val raw = mapOf(
+            "state" to "ready", "ageMs" to 100L, "frontCm" to 30.0,
+            "mm" to listOf(-1, 0, 500, 720, 600, 0, -1), "p" to profile
+        )
+        val scan = checkNotNull(decodeFrontRange(raw))
+        assertEquals(profile, scan.profileMm)
+        assertEquals(720, scan.aheadMm)
+        assertEquals(listOf(5 to 6, 8 to 9), scan.surfaceSegments())
+        val legacy = checkNotNull(decodeFrontRange(raw + ("p" to profile.dropLast(1))))
+        assertNull(legacy.profileMm)
+        assertEquals(720, legacy.aheadMm)
+        assertTrue(legacy.surfaceSegments().isEmpty())
+    }
+
+    @Test
+    fun theLookMapShowsItsPointsAndDropsADamagedList() {
+        val raw = mapOf(
+            "state" to "ready", "ageMs" to 100L, "frontCm" to 30.0,
+            "mm" to listOf(-1, 0, 500, 720, 600, 0, -1),
+            "o" to listOf(listOf(49L, 44L, 1L), listOf(60, -48, 0))
+        )
+        assertEquals(listOf(FrontRangePoint(49, 44, true), FrontRangePoint(60, -48, false)),
+            checkNotNull(decodeFrontRange(raw)).mappedPoints)
+        // Older Pis send no list; a damaged one shows nothing and keeps the readings.
+        assertTrue(checkNotNull(decodeFrontRange(raw - "o")).mappedPoints.isEmpty())
+        for (damaged in listOf(
+            listOf(listOf(131, 0, 0)), listOf(listOf(0, -151, 1)), listOf(listOf(0, 0, 2)),
+            listOf(listOf(0, 0)), listOf(listOf(0.5, 0, 0)), List(9) { listOf(0, 0, 0) }, "49,44p"
+        )) {
+            val scan = checkNotNull(decodeFrontRange(raw + ("o" to damaged)))
+            assertTrue(scan.mappedPoints.isEmpty())
+            assertEquals(720, scan.aheadMm)
+        }
+    }
+
+    @Test
     fun damagedDistancesAreNoFrameAtAll() {
         assertNull(decodeDistances(null))
         assertNull(decodeDistances(""))
@@ -411,11 +468,12 @@ class OperatorModelsTest {
     fun markersAreDecodedAndMalformedOnesDropped() {
         val markers = decodeMarkers(listOf(
             listOf(290L, 10L, 1L, -120L, 5L), listOf(150L, -60L, 2L, 0L, 70L), listOf(400L, 0L, 3L, 0L, 0L),
+            listOf(200L, 70L, 4L, 0L, 0L),
             listOf(1L, 2L, 9L, 0L, 0L), listOf(1L, 2L, 1L), "text", listOf(1L, 2L, 1L, null, 0L)
         ))
         assertEquals(
             listOf(MapMarker(290, 10, MarkerKind.Person, -120, 5), MapMarker(150, -60, MarkerKind.Moving, 0, 70),
-                MapMarker(400, 0, MarkerKind.Object, 0, 0)),
+                MapMarker(400, 0, MarkerKind.Object, 0, 0), MapMarker(200, 70, MarkerKind.Door, 0, 0)),
             markers
         )
         assertTrue(decodeMarkers(null).isEmpty())
@@ -437,5 +495,6 @@ class OperatorModelsTest {
         assertNull(markerSummary(0, 0, 0))
         assertEquals("1 likely person", markerSummary(1, 0, 0))
         assertEquals("2 likely people · 1 moving object · 3 objects", markerSummary(2, 1, 3))
+        assertEquals("1 object · 2 open doors", markerSummary(0, 0, 1, 2))
     }
 }

@@ -19,8 +19,8 @@ enum class OperatorAction(val wire: String, val label: String) {
     Release("RELEASE", "Release stop"),
     Continue("CONTINUE", "Continue run"),
     Reverse("REVERSE", "Reverse to start"),
-    SonarOn("SONAR_ON", "Enable ultrasonic"),
-    SonarOff("SONAR_OFF", "Disable ultrasonic"),
+    SonarOn("SONAR_ON", "Enable ToF + servo checks"),
+    SonarOff("SONAR_OFF", "Disable ToF + servo checks"),
     FrontReadOnlyOn("FRONT_READONLY_ON", "Front LiDAR read-only"),
     FrontReadOnlyOff("FRONT_READONLY_OFF", "Enable front LiDAR checks"),
     BackReadOnlyOn("BACK_READONLY_ON", "Rear LiDAR read-only"),
@@ -28,7 +28,7 @@ enum class OperatorAction(val wire: String, val label: String) {
     SideReadOnlyOn("SIDE_READONLY_ON", "Side LiDAR read-only"),
     SideReadOnlyOff("SIDE_READONLY_OFF", "Enable side LiDAR checks"),
     Reboot("REBOOT", "Restart Pi and controllers"),
-    // The Pi alone, from the Danger tab (owner, 2026-11-18): `sudo systemctl reboot|poweroff`.
+    // The Pi alone (owner, 2026-11-18): `sudo systemctl reboot|poweroff`.
     PiReboot("PI_REBOOT", "Reboot Raspberry Pi"),
     PiShutdown("PI_SHUTDOWN", "Shut down Raspberry Pi"),
     // Developer actions:
@@ -36,8 +36,8 @@ enum class OperatorAction(val wire: String, val label: String) {
     DevPlaceCollection("DEV_PLACE_COLLECTION", "Garby is at the Collection area"),
     DevRouteToCollection("DEV_ROUTE_TO_COLLECTION", "Test Base → Collection area"),
     DevRouteToBase("DEV_ROUTE_TO_BASE", "Test Collection area → Base"),
-    DevTestF("DEV_TEST_F", "Forward ~5 cm"),
-    DevTestB("DEV_TEST_B", "Backward ~5 cm"),
+    DevTestF("DEV_TEST_F", "Forward ~5\u00A0cm"),
+    DevTestB("DEV_TEST_B", "Backward ~5\u00A0cm"),
     DevTestL("DEV_TEST_L", "Turn left 10°"),
     DevTestR("DEV_TEST_R", "Turn right 10°"),
     DevTestL90("DEV_TEST_L90", "Turn left 90°"),
@@ -275,6 +275,7 @@ data class OperatorStatus(
     val pending: Boolean = false,
     val emergencyStopped: Boolean? = null,
     val ultrasonicEnabled: Boolean? = null,
+    val frontRangeState: FrontRangeState? = null,
     val canConfigure: Boolean = false,
     val canRelease: Boolean = false,
     val canContinue: Boolean = false,
@@ -304,15 +305,21 @@ data class OperatorStatus(
     val launcherMode: String = "",
     val launcherStartedAtMs: Long = 0L,
     val software: String = "",
+    /** The firmware each controller reported since the Pi started ("executor X, S3 bridge Y"). */
+    val boards: String = "",
     /** Whether the Pi's boot service starts GARBY again after a reboot; null when unknown. */
     val bootStart: Boolean? = null,
-    /** The Activity tab's general status; null from Pi software older than `STATUS-20261119`. */
+    /** The Status tab's parts; null from Pi software older than `STATUS-20261119`. */
     val parts: RobotParts? = null,
     /** Null only when the Pi has not published the location-aware route contract. */
     val route: RouteStatus? = null,
     val trip: TripProgress? = null,
     val phoneNudgeHold: Boolean = false,
-    val runStartLimits: Int = 1
+    val runStartLimits: Int = 1,
+    /** What the buzzer sounds for ("bin level,weight,gas"), "" for nothing; null from older robot software. */
+    val alarm: String? = null,
+    /** Why a full bin has not sent GARBY off by itself; empty when nothing waits. */
+    val alarmWaits: String = ""
 )
 
 object OperatorLimits {
@@ -336,7 +343,7 @@ object OperatorLimits {
     /** The Pi publishes while a lease is under 45 s old. */
     const val MAP_LEASE_RENEW_MS = 20_000L
 
-    /** The Logs tab renews its lease as the map does; the Pi drops it after 45 s. */
+    /** The Logs page renews its lease as the map does; the Pi drops it after 45 s. */
     const val LOG_LEASE_RENEW_MS = 20_000L
 }
 
@@ -360,35 +367,35 @@ fun operatorBlockReason(
 ): String? {
     if (!online) return "This phone is offline."
     if (!cloudConnected) return "This phone is not connected to GARBY online. Check the internet connection."
-    if (!status.isFresh(nowMs)) return "GARBY's Pi is not reporting. Is the robot software running?"
+    if (!status.isFresh(nowMs)) return "GARBY is not reporting. Is it switched on?"
     status!!
     // The Pi alone needs no controller link: without one it latches the stop itself.
     if (action.isPiPower) return piPowerBlockReason(status, busy)
     // "Where GARBY is" sets the Pi's own record (2026-11-19 evening): no controller link needed.
     if (action.isPlaceAction) return placeBlockReason(status, busy)
-    if (!status.connected) return "The Pi has no link to the robot's controllers."
-    if (!status.supported) return "Waiting for the controllers to report their state."
+    if (!status.connected) return "GARBY's parts are still connecting. Wait a moment."
+    if (!status.supported) return "GARBY is getting ready. Wait a moment."
     if (action == OperatorAction.Estop) return null
     // A developer stop is never held back by the request it stops.
     if (action == OperatorAction.DevHoldStop) return null
     if (action == OperatorAction.DevCancel) return if (status.developerPending) null else "No test is running."
     if (busy) return "Another request is being sent."
-    if (status.pending) return "The controllers are still confirming the last action."
+    if (status.pending) return "GARBY is still busy with the last request."
     return when (action) {
         OperatorAction.Release ->
             if (status.canRelease) null else stopNeeded(status)
         OperatorAction.Continue ->
             if (status.canContinue) null
-            else if (status.emergencyStopped == true) "No stopped route to continue."
+            else if (status.emergencyStopped == true) "There is no stopped trip to continue."
             else stopNeeded(status)
         OperatorAction.Reverse ->
             if (status.canReverse) null
-            else if (status.emergencyStopped == true) "No stopped route to reverse."
+            else if (status.emergencyStopped == true) "There is no stopped trip to go back on."
             else stopNeeded(status)
         OperatorAction.Reboot ->
-            if (status.canReset) null else "Apply the emergency stop first; it must be confirmed."
+            if (status.canReset) null else "Press the red STOP first."
         OperatorAction.SonarOn, OperatorAction.SonarOff ->
-            if (status.canConfigure) null else "Only while GARBY is idle."
+            if (status.canConfigure) null else "Only while GARBY is not on a trip."
         OperatorAction.FrontReadOnlyOn, OperatorAction.FrontReadOnlyOff,
         OperatorAction.BackReadOnlyOn, OperatorAction.BackReadOnlyOff,
         OperatorAction.SideReadOnlyOn, OperatorAction.SideReadOnlyOff ->
@@ -453,24 +460,24 @@ private fun developerBlockReason(action: OperatorAction, status: OperatorStatus)
     return if (status.developerEnabled) null else notReady
 }
 
-/** The Pi's own rule (`can_power_pi`): the emergency stop on, confirmed by connected controllers. */
+/** The Pi's own rule (`can_power_pi`): GARBY parked, or the emergency stop on and confirmed. */
 private fun piPowerBlockReason(status: OperatorStatus, busy: Boolean): String? {
     val allowed = status.canPowerPi
-        ?: return "Update GARBY's robot software to shut down or reboot the Pi from the phone."
+        ?: return "Update GARBY's robot software to turn it off from the phone."
     if (busy) return "Another request is being sent."
     if (allowed) return null
-    if (status.pending) return "The Pi is still finishing the last action."
+    if (status.pending) return "GARBY is still busy with the last request."
     if (status.connected && status.emergencyStopped != true) {
-        return if (status.supported) "Apply the emergency stop first; the controllers must confirm it."
-        else "Waiting for the controllers to confirm the emergency stop."
+        return if (status.supported) "Press the red STOP first, or wait until GARBY is parked."
+        else "GARBY is getting ready. Wait a moment."
     }
     // What is left on the Pi's side is its stop storage; its message says so.
     return status.message.ifBlank { "The Pi cannot keep the emergency stop latched." }
 }
 
 private fun stopNeeded(status: OperatorStatus): String =
-    if (status.emergencyStopped == true) "GARBY must be stopped at idle, confirmed by its controllers."
-    else "Only after a confirmed emergency stop."
+    if (status.emergencyStopped == true) "Wait until GARBY has stopped completely."
+    else "Only after the red STOP."
 
 /**
  * Whether a new request may replace what is in `commands/operator`. A stop always may. Anything
@@ -541,7 +548,94 @@ private fun reasonText(reason: String?): String = when (reason?.trim().orEmpty()
 // LiDAR map frame
 // ---------------------------------------------------------------------------------------------
 
-enum class MarkerKind { Person, Moving, Object }
+enum class MarkerKind { Person, Moving, Object, Door }
+
+enum class FrontRangeState {
+    Ready, Fault, Off;
+
+    companion object {
+        fun fromWire(value: Any?): FrontRangeState? = when (value) {
+            "ready" -> Ready
+            "fault" -> Fault
+            "off" -> Off
+            else -> null
+        }
+    }
+}
+
+private const val FRONT_RANGE_MAX_AGE_MS = 1_600L
+val FRONT_RANGE_BEARINGS = listOf(-70, -48, -24, 0, 24, 48, 70)
+internal val FRONT_RANGE_PROFILE_BEARINGS = (-70..70 step 10).toList()
+
+/** A place the executor's look mapped (2026-12-04): cm forward and left of the ToF sensor. */
+data class FrontRangePoint(val forwardCm: Int, val leftCm: Int, val post: Boolean)
+
+data class FrontRangeScan(
+    val state: FrontRangeState,
+    val ageMs: Long,
+    val frontCm: Float,
+    val distancesMm: List<Int>,
+    val nudge: String?,
+    val profileMm: List<Int>? = null,
+    val mappedPoints: List<FrontRangePoint> = emptyList()
+) {
+    val aheadMm: Int get() = profileMm?.get(7) ?: distancesMm[3]
+
+    internal fun surfaceSegments(): List<Pair<Int, Int>> {
+        val profile = profileMm ?: return emptyList()
+        val stepRadians = Math.toRadians(10.0)
+        return (0 until profile.lastIndex).mapNotNull { index ->
+            if (frontRangeSurfaceIsContinuous(profile[index], profile[index + 1], stepRadians)) index to index + 1
+            else null
+        }
+    }
+
+    fun isFresh(nowMs: Long, publishedAtMs: Long): Boolean =
+        (nowMs - publishedAtMs).coerceAtLeast(0) + ageMs <= FRONT_RANGE_MAX_AGE_MS
+}
+
+fun decodeFrontRange(raw: Any?): FrontRangeScan? {
+    val fields = raw as? Map<*, *> ?: return null
+    val state = FrontRangeState.fromWire(fields["state"]) ?: return null
+    val age = (fields["ageMs"] as? Number)?.toDouble() ?: return null
+    val frontCm = (fields["frontCm"] as? Number)?.toDouble() ?: return null
+    if (age !in 0.0..FRONT_RANGE_MAX_AGE_MS.toDouble() || age != age.toLong().toDouble() ||
+        frontCm !in 0.0..150.0) return null
+    val mm = decodeFrontRangeReadings(fields["mm"], FRONT_RANGE_BEARINGS.size) ?: return null
+    val profile = decodeFrontRangeReadings(fields["p"], FRONT_RANGE_PROFILE_BEARINGS.size)
+    val nudge = when (val value = fields["nudge"]) {
+        null, "" -> null
+        "left", "right" -> value as String
+        else -> return null
+    }
+    if (state != FrontRangeState.Ready && (nudge != null || mm.any { it != -1 })) return null
+    return FrontRangeScan(state, age.toLong(), frontCm.toFloat(), mm, nudge,
+        profile.takeIf { state == FrontRangeState.Ready },
+        if (state == FrontRangeState.Ready) decodeFrontRangePoints(fields["o"]) else emptyList())
+}
+
+/** Up to 8 [forward, left, post] triples; a damaged list shows nothing. */
+private fun decodeFrontRangePoints(raw: Any?): List<FrontRangePoint> {
+    val rows = raw as? List<*> ?: return emptyList()
+    if (rows.size > 8) return emptyList()
+    return rows.map { row ->
+        val values = (row as? List<*>)?.map { (it as? Number)?.toDouble() } ?: return emptyList()
+        if (values.size != 3 || values.any { it == null || it != it.toInt().toDouble() }) return emptyList()
+        val (forward, left, post) = values.map { it!!.toInt() }
+        if (forward !in -60..130 || left !in -150..150 || post !in 0..1) return emptyList()
+        FrontRangePoint(forward, left, post == 1)
+    }
+}
+
+private fun decodeFrontRangeReadings(raw: Any?, size: Int): List<Int>? {
+    val readings = raw as? List<*> ?: return null
+    if (readings.size != size) return null
+    return readings.map {
+        val number = (it as? Number)?.toDouble() ?: return null
+        if (number !in -1.0..4000.0 || number != number.toInt().toDouble()) return null
+        number.toInt()
+    }
+}
 
 /** A marked thing in the robot's frame: centimetres forward and to the left, cm/s velocity. */
 data class MapMarker(
@@ -565,7 +659,8 @@ class MapFrame(
     val hold: String,
     val wallLeftCm: Double?,
     val wallRightCm: Double?,
-    val headingDeg: Double?
+    val headingDeg: Double?,
+    val frontRange: FrontRangeScan? = null
 ) {
     fun isStale(nowMs: Long): Boolean =
         nowMs - atMs !in -FUTURE_TOLERANCE_MS..OperatorLimits.MAP_STALE_AFTER_MS
@@ -573,6 +668,7 @@ class MapFrame(
     val people: Int get() = markers.count { it.kind == MarkerKind.Person }
     val movers: Int get() = markers.count { it.kind == MarkerKind.Moving }
     val objects: Int get() = markers.count { it.kind == MarkerKind.Object }
+    val doors: Int get() = markers.count { it.kind == MarkerKind.Door }
 }
 
 /** 360 little-endian unsigned 16-bit centimetres, base64. Null for anything else. */
@@ -599,6 +695,7 @@ fun decodeMarkers(raw: Any?): List<MapMarker> {
             1 -> MarkerKind.Person
             2 -> MarkerKind.Moving
             3 -> MarkerKind.Object
+            4 -> MarkerKind.Door
             else -> return@mapNotNull null
         }
         MapMarker(fields[0]!!, fields[1]!!, kind, fields[3]!!, fields[4]!!)
@@ -612,11 +709,12 @@ fun mapPointCm(degree: Int, distanceCm: Int): Pair<Float, Float> {
 }
 
 /** "1 likely person · 2 objects", or null when nothing is marked. */
-fun markerSummary(people: Int, movers: Int, objects: Int): String? {
+fun markerSummary(people: Int, movers: Int, objects: Int, doors: Int = 0): String? {
     val parts = buildList {
         if (people > 0) add(if (people == 1) "1 likely person" else "$people likely people")
         if (movers > 0) add(if (movers == 1) "1 moving object" else "$movers moving objects")
         if (objects > 0) add(if (objects == 1) "1 object" else "$objects objects")
+        if (doors > 0) add(if (doors == 1) "1 open door" else "$doors open doors")
     }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }

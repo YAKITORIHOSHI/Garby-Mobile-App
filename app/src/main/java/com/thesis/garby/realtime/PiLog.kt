@@ -1,7 +1,7 @@
 package com.thesis.garby.realtime
 
 /**
- * The Pi's own log for the Logs tab (owner, 2026-11-19: "if headless mode, could we move the
+ * The Pi's own log for the Logs page (owner, 2026-11-19: "if headless mode, could we move the
  * logs to the mobile app?"). The Pi writes the newest 200 lines to fixed slots,
  * `devices/<id>/logs/lines/0..199`, only while this phone renews a lease in `commands/logs`
  * (robot repository: `RasPi/cloud_control.py`, `LogPublisher`). Telemetry only.
@@ -53,7 +53,7 @@ fun parseLogLines(value: Any?): List<LogLine> {
 private const val MAX_LOG_TEXT = 240
 
 /**
- * Clear on the Logs tab (owner, 2026-11-19: "Add copy and clear logs"): this phone hides the
+ * Clear on the Logs page (owner, 2026-11-19: "Add copy and clear logs"): this phone hides the
  * lines up to [seq] of the Pi run that started at [piStartedAtMs]. Nothing is written: the Pi
  * alone writes the slots, and its full log stays in `~/garby-logs`.
  */
@@ -76,5 +76,5 @@ fun linesAfterClear(lines: List<LogLine>, mark: LogClearMark?, piStartedAtMs: Lo
 fun clearMarkFor(lines: List<LogLine>, piStartedAtMs: Long): LogClearMark? =
     lines.lastOrNull()?.let { LogClearMark(piStartedAtMs, it.seq) }
 
-/** Copy on the Logs tab: the lines on screen, oldest first, one per line. */
+/** Copy on the Logs page: the lines on screen, oldest first, one per line. */
 fun logClipboardText(lines: List<LogLine>): String = lines.joinToString("\n") { it.text }

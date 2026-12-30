@@ -1,7 +1,10 @@
 package com.thesis.garby.firestore
 
+import android.app.Application
+import android.os.SystemClock
 import android.util.Log
-import androidx.lifecycle.ViewModel
+import androidx.core.content.edit
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -16,9 +19,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -30,19 +36,31 @@ import kotlinx.coroutines.withTimeout
  * The prototype uses Firebase anonymous auth. No password or service
  * credential is embedded in the APK. FirebaseAuth itself owns token refresh;
  * duplicating that lifecycle in application code creates conflicting states.
+ *
+ * A login lasts until 5 in the morning (LoginDay.kt). An outage, a night's sleep and the daily end
+ * all keep the phone's identity, which the supervisor approved once; only Sign out drops it.
  */
-class AuthViewModel : ViewModel() {
+class AuthViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val TAG = "AuthViewModel"
         const val SIGN_IN_TIMEOUT_MS = 15_000L
-        const val OFFLINE_MESSAGE = "No internet connection. Connect this phone to the internet, then press Connect."
+        const val OFFLINE_MESSAGE = "No internet connection. GARBY opens by itself when it is back."
+        const val USER_DISABLED = "ERROR_USER_DISABLED"
+
+        /** After this long in the background the database connection is opened afresh. */
+        const val RECONNECT_AFTER_MS = 20_000L
+        const val OFFLINE_RECHECK_MS = 3_000L
+        const val LOGIN_RECHECK_MS = 20_000L
     }
 
     private val firebaseAuth = FirebaseAuth.getInstance()
+    private val session = loginStore(app)
+    private val onScreen = MutableStateFlow(false)
+    private var leftScreenAtMs = 0L
 
     private val _authState = MutableStateFlow<AuthState>(
-        if (firebaseAuth.currentUser != null) AuthState.Authenticated else AuthState.Unauthenticated
+        if (loggedInToday()) AuthState.Authenticated else AuthState.Unauthenticated
     )
     val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
@@ -74,7 +92,7 @@ class AuthViewModel : ViewModel() {
             if (_isSigningIn.value) return@AuthStateListener
         }
         if (!authenticated && _authState.value is AuthState.Authenticated) clearSessionState()
-        _authState.value = if (authenticated) {
+        _authState.value = if (loggedInToday()) {
             AuthState.Authenticated
         } else {
             AuthState.Unauthenticated
@@ -87,16 +105,60 @@ class AuthViewModel : ViewModel() {
         viewModelScope.launch {
             watchSessionInternet(
                 internet = internetAvailable,
+                onScreen = onScreen,
                 onOnline = {
-                    offlineConfirmed = false
-                    if (_signInError.value == OFFLINE_MESSAGE) _signInError.value = null
+                    if (offlineConfirmed) resumeSession()
                 },
                 onOffline = {
                     offlineConfirmed = true
-                    endSession(OFFLINE_MESSAGE, clearIdentity = false)
+                    endSession(OFFLINE_MESSAGE)
                 }
             )
         }
+        viewModelScope.launch {
+            combine(onScreen, internetAvailable) { shown, online -> shown && !online }.collectLatest { offline ->
+                while (offline) {
+                    delay(OFFLINE_RECHECK_MS)
+                    NetworkConnectivityManager.refresh(getApplication())
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(onScreen, _authState) { shown, state -> shown && state is AuthState.Authenticated }
+                .collectLatest { open ->
+                    // Checked against the clock: a timer stands still while the phone sleeps.
+                    while (open) {
+                        if (!loggedInToday()) endSession(null)
+                        delay(LOGIN_RECHECK_MS)
+                    }
+                }
+        }
+    }
+
+    private fun loggedInToday(): Boolean =
+        firebaseAuth.currentUser != null && loginIsValid(session.getLong(KEY_LOGIN_AT, 0L), System.currentTimeMillis())
+
+    /** The activity came on screen or left it. */
+    fun setOnScreen(shown: Boolean) {
+        if (shown) {
+            NetworkConnectivityManager.refresh(getApplication())
+            if (leftScreenAtMs > 0L && SystemClock.elapsedRealtime() - leftScreenAtMs > RECONNECT_AFTER_MS) {
+                GarbyRealtimeDb.reconnect()
+            }
+        } else {
+            leftScreenAtMs = SystemClock.elapsedRealtime()
+        }
+        onScreen.value = shown
+    }
+
+    /** The internet is back: the day's login still holds, so nobody has to press anything. */
+    private fun resumeSession() {
+        offlineConfirmed = false
+        if (_signInError.value == OFFLINE_MESSAGE) _signInError.value = null
+        if (!loggedInToday()) return
+        sessionClosed = false
+        GarbyRealtimeDb.reconnect()
+        _authState.value = AuthState.Authenticated
     }
 
     /** The authenticated UI registers its two activity-scoped workflow resets. */
@@ -134,13 +196,17 @@ class AuthViewModel : ViewModel() {
 
         signInJob?.cancel()
         signInJob = viewModelScope.launch(GarbyDispatchers.background) {
-            var authenticated = firebaseAuth.currentUser != null
+            var authenticated = false
             try {
-                if (!authenticated) {
-                    withTimeout(SIGN_IN_TIMEOUT_MS) {
-                        firebaseAuth.signInAnonymously().await()
+                withTimeout(SIGN_IN_TIMEOUT_MS) {
+                    // A known phone keeps its identity; the service confirms it is still accepted.
+                    try {
+                        firebaseAuth.currentUser?.getIdToken(true)?.await()
+                    } catch (e: FirebaseAuthInvalidUserException) {
+                        if (e.errorCode == USER_DISABLED) throw e
+                        firebaseAuth.signOut()  // deleted on the server: this phone gets a new identity
                     }
-                    authenticated = firebaseAuth.currentUser != null
+                    if (firebaseAuth.currentUser == null) firebaseAuth.signInAnonymously().await()
                 }
                 // Warm up Firebase RTDB (lazy init + socket) before the
                 // dashboard is routed to, so the transition stays smooth.
@@ -170,6 +236,7 @@ class AuthViewModel : ViewModel() {
                 withContext(Dispatchers.Main) {
                     val canEnter = authenticated && !sessionClosed && !offlineConfirmed && internetAvailable.value
                     _authState.value = if (canEnter) {
+                        session.edit { putLong(KEY_LOGIN_AT, System.currentTimeMillis()) }
                         publishMessagingInstallationId()
                         AuthState.Authenticated
                     } else {
@@ -181,19 +248,19 @@ class AuthViewModel : ViewModel() {
         }
     }
 
+    /** Ends the day's login. The phone keeps its identity: GARBY's operator list would not know a new one. */
     fun signOut() {
+        session.edit { remove(KEY_LOGIN_AT) }
         endSession(null)
     }
 
-    private fun endSession(message: String?, clearIdentity: Boolean = true) {
+    private fun endSession(message: String?) {
         sessionClosed = true
         signInJob?.cancel()
         clearSessionState()
         _signInError.value = message
         _isSigningIn.value = false
         _authState.value = AuthState.Unauthenticated
-        // An outage closes the app session but retains the operator-list identity.
-        if (clearIdentity) firebaseAuth.signOut()
     }
 
     override fun onCleared() {

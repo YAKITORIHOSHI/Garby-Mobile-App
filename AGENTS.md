@@ -10,6 +10,9 @@ documentation/evidence. Robot source belongs to https://github.com/YAKITORIHOSHI
   uploaded asset: `GarbyMobileApp.apk`. Do not upload source ZIPs, unsigned APKs, old APKs
   or checksum files. The robot package `GarbyMostLatest.zip` belongs only to the separate
   Garby release.
+- Raise `versionCode` for each release and name it in the release notes as "version code **N**".
+  Installed apps read the notes and the APK's digest to decide whether to update. Upload only the APK
+  signed by the workflow with the persistent key: Android refuses an update from another signer.
 - Verify app changes with the existing static checker and scoped Gradle tasks. Documentation
   and packaging changes reuse already verified APKs when production source hashes are unchanged.
 - Repository synchronization publishes each repository independently; it does not copy one

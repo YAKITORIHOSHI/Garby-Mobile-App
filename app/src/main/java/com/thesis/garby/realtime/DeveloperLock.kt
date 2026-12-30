@@ -3,7 +3,7 @@ package com.thesis.garby.realtime
 import java.security.MessageDigest
 
 /**
- * The password of the Controls tab's Developer section (owner, 2026-11-20: "Add password for
+ * The password of the Developer tab (owner, 2026-11-20: "Add password for
  * 'Developer' section"). It keeps the bench tools, route tests and "Where GARBY is" away from
  * everyday use. It is a convenience lock, not access control: the check runs on the phone, and
  * what a phone may ask GARBY to do is still decided by the database rules and the Pi's own gates.

@@ -1,14 +1,13 @@
 package com.thesis.garby.ui
 
 /**
- * The words of the "How to use GARBY" guide, in one place and without Android types so they are
- * easy to edit and test. [GarbyGuideSheet] draws them as a full page: one card per step, each line
- * short (owner, 2026-11-20: the dialog was "too compressed"). Its "i" is at the top of Controls
- * (owner, 2026-11-20; it was on Home's top bar).
+ * The words of the Help tab, in one place and without Android types so they are easy to edit and
+ * test. [HelpScreen] draws one card per step, each line short (owner, 2026-11-20: the first guide
+ * was "too compressed"). A tab of its own since 2026-12-24.
  */
 object GarbyGuide {
     const val title = "How to use GARBY"
-    const val intro = "Eight short steps. Open this guide again any time with the i at the top of Controls."
+    const val intro = "Every day after 5 in the morning, press Start Garby to begin. Then use Home for everything."
 
     enum class Section(val title: String) {
         EveryDay("Every day"),
@@ -41,88 +40,84 @@ object GarbyGuide {
         Step(
             Section.EveryDay, Topic.Places, "Know the two places",
             lines(
-                "Base is where GARBY waits between trips.",
-                "The Collection area is where you empty the bin or change its bag.",
-                "Home tracks GARBY along its route and remembers its last confirmed place after shutdown."
+                "The Base is where GARBY waits between trips.",
+                "The Collection area is where you change the bag.",
+                "The map on Home shows GARBY driving between them."
             ),
-            note = "The trip marker uses the wheels' reported travel. If someone moves GARBY by hand, ask the supervisor " +
-                "to correct its place."
+            note = "Never push or carry GARBY. If somebody moved it, tell the supervisor."
         ),
         Step(
             Section.EveryDay, Topic.Send, "Send it to the Collection area",
             lines(
-                "Check that GARBY is at the Base and its way is clear.",
-                "On Home, press Go to the Collection area and confirm.",
-                "Stay nearby and follow what Home says while it drives."
+                "When the bin is full, GARBY sounds its alarm and leaves by itself.",
+                "To send it yourself, press Go to the Collection area on Home.",
+                "Check that its way is clear and stay nearby while it drives."
             ),
-            numbered = true,
-            note = "If the button is grey, read the reason under it."
+            note = "If the button is grey, the reason stands under it."
         ),
         Step(
             Section.EveryDay, Topic.ChangeBag, "Change the bag",
             lines(
-                "At the Collection area, press the red STOP and wait for Stop confirmed.",
-                "Open Controls → Danger and press Shut down Raspberry Pi.",
-                "Wait at least 20 seconds until it is off, then switch the robot off.",
-                "Change the bag and close it securely.",
-                "Switch the robot on and wait about a minute.",
-                "Home shows At the Collection area again. Press Release stop.",
-                "Bring GARBY back with Return to Base (next step)."
+                "At the Collection area, press the red STOP and wait for STOPPED.",
+                "On Home, press Turn GARBY off.",
+                "Wait 20 seconds, then switch GARBY's power off.",
+                "Change the bag and close the bin.",
+                "Switch GARBY on and wait about a minute.",
+                "On Home, press Release the STOP.",
+                "Bring GARBY back with Return to Base."
             ),
             numbered = true,
-            note = "If Home shows a different place or Not known, ask the supervisor."
+            note = "GARBY weighs from zero each time it is switched on. Put the new bag in before you switch it on."
         ),
         Step(
-            Section.EveryDay, Topic.BringBack, "Bring it back to Base",
+            Section.EveryDay, Topic.BringBack, "Bring it back to the Base",
             lines(
                 "Check that the bag is fitted and everyone is clear.",
-                "On Home, press Return to Base and confirm.",
-                "Wait until Home shows At the Base before using it again."
+                "On Home, press Return to Base.",
+                "Wait until Home shows At the Base."
             ),
             numbered = true
         ),
         Step(
             Section.WhenSomethingHappens, Topic.RedStop, "Use the red STOP",
             listOf(
-                Point("The red STOP at the bottom of every screen stops GARBY and keeps it stopped."),
-                Point("Wait for Stop confirmed, then choose one of these on Controls:"),
-                Point("Finishes the interrupted trip.", label = "Continue"),
-                Point("Takes GARBY back to where that trip began.", label = "Reverse to start"),
-                Point("Ends the trip and leaves GARBY waiting.", label = "Release stop")
+                Point("The red STOP is on every page. It stops GARBY at once and keeps it stopped."),
+                Point("Wait for STOPPED, then choose on Home:"),
+                Point("GARBY drives on from there.", label = "Continue the trip"),
+                Point("GARBY drives back to where the trip began.", label = "Go back to the start"),
+                Point("GARBY stays there. The supervisor helps to bring it back.", label = "End the trip here")
             ),
-            note = "Continue and Reverse to start also release the stop. Use them only if GARBY has not " +
-                "been moved by hand. Keep the robot's own stop within reach too: the phone needs a connection."
+            note = "If somebody moved GARBY by hand, do not continue and do not go back: ask the supervisor. The " +
+                "app needs the internet, so keep the STOP on the robot within reach too."
         ),
         Step(
-            Section.WhenSomethingHappens, Topic.Waiting, "Let GARBY wait for a clear way",
+            Section.WhenSomethingHappens, Topic.Waiting, "When GARBY waits",
             lines(
-                "GARBY stops for people or things moving near it.",
-                "In the long hallway it also stops for anything in its way.",
-                "It carries on by itself when the way is clear.",
-                "Keep people clear and stay nearby. Never push it through a blockage."
+                "GARBY waits when a person or a thing is in its way.",
+                "Low things count too, like a foot or a chair leg.",
+                "It goes on by itself when the way is clear.",
+                "Move the thing away. Never push GARBY."
             )
         ),
         Step(
-            Section.WhenSomethingHappens, Topic.Colours, "Read the colours and messages",
+            Section.WhenSomethingHappens, Topic.Colours, "Read the colours",
             listOf(
-                Point("Ready or normal", label = "Green", tone = Tone.Green),
-                Point("Working or on the way", label = "Blue", tone = Tone.Blue),
-                Point("Wait, or check the message", label = "Yellow", tone = Tone.Yellow),
-                Point("Stopped, or needs attention", label = "Red", tone = Tone.Red),
-                Point("Information missing or old", label = "Grey", tone = Tone.Grey)
-            ),
-            note = "Always read the words too. Bin shows a weight and a distance reading: the distance is " +
-                "not how full the bin is. Air shows what the air sensors report."
+                Point("Good", label = "Green", tone = Tone.Green),
+                Point("On the way", label = "Blue", tone = Tone.Blue),
+                Point("Wait, or read the words", label = "Yellow", tone = Tone.Yellow),
+                Point("Stopped, or needs help", label = "Red", tone = Tone.Red),
+                Point("No news from GARBY", label = "Grey", tone = Tone.Grey)
+            )
         ),
         Step(
             Section.Help, Topic.Supervisor, "Call the supervisor when",
             lines(
-                "The place says Not known.",
-                "A fault keeps coming back.",
-                "GARBY was moved by hand.",
-                "GARBY does not report again after switching it on."
+                "Home says that GARBY's place is not known.",
+                "Status shows a red part for more than a few minutes.",
+                "Somebody moved GARBY by hand.",
+                "GARBY does not report after you switched it on."
             ),
-            note = "Do not guess its place. Leave the sensor and Developer tools to the supervisor."
+            note = "The Developer page is for the supervisor only."
         )
     )
 }

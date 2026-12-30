@@ -97,9 +97,9 @@ class RobotAlertTracker(
         if (status == null || !status.isFresh(nowMs)) {
             if (baseline && routeWhenLastHeard && !silentShown) {
                 silentShown = true
-                events += AlertEvent.Show(RobotAlert(AlertKind.PiSilent, "GARBY's Pi stopped reporting",
-                    "No status from GARBY for over ${OperatorLimits.STATUS_STALE_AFTER_MS / 1000} s " +
-                        "while it was on a route. It may have lost power or its internet connection."))
+                events += AlertEvent.Show(RobotAlert(AlertKind.PiSilent, "GARBY stopped reporting",
+                    "Nothing heard from GARBY for over ${OperatorLimits.STATUS_STALE_AFTER_MS / 1000} s " +
+                        "during its trip. It may have lost its power or its internet. Please check where it is."))
             }
             baseline = false
             return events
@@ -117,9 +117,8 @@ class RobotAlertTracker(
             if (routeAtLinkLoss && !linkLostShown && nowMs - linkDownSinceMs >= linkLostAfterMs) {
                 linkLostShown = true
                 events += AlertEvent.Show(RobotAlert(AlertKind.ControllersLost,
-                    "GARBY's controllers stopped reporting",
-                    "The Pi lost its Bluetooth link to the robot during a route. GARBY holds still " +
-                        "until the link is back."))
+                    "GARBY is waiting for its motors",
+                    "GARBY's parts lost each other during its trip. It stands still until they are connected again."))
             }
             baseline = false
             return events
@@ -139,23 +138,21 @@ class RobotAlertTracker(
             if (state == RobotState.Reversing && now == RobotState.Idle && !stopped) {
                 events += AlertEvent.Show(RobotAlert(AlertKind.Arrived, "GARBY is back at the start",
                     when (towardBase) {
-                        true -> "Reverse to start is complete: GARBY is back at base."
-                        false -> "Reverse to start is complete: GARBY is back at the collection point."
-                        null -> "Reverse to start is complete."
-                    } + " It needs a new deliberate start."))
+                        true -> "It drove back to the Base."
+                        false -> "It drove back to the Collection area."
+                        null -> "It drove back to where the trip began."
+                    } + " Choose its next trip in the app."))
             }
             if (stopped && !emergencyStopped) {
-                events += AlertEvent.Show(RobotAlert(AlertKind.EmergencyStop, "GARBY's emergency stop is on",
-                    "GARBY is stopped. On the Controls tab choose Continue run, Reverse to start or " +
-                        "Release stop."))
+                events += AlertEvent.Show(RobotAlert(AlertKind.EmergencyStop, "GARBY's red STOP is on",
+                    "GARBY stands still. Open Home to choose what it does next."))
             }
         }
         if (!stopped && emergencyStopped) events += AlertEvent.Clear(AlertKind.EmergencyStop)
         if (now == RobotState.Fault && !faultShown && baseline) {
             faultShown = true
-            events += AlertEvent.Show(RobotAlert(AlertKind.RouteFault, "GARBY reports a route fault",
-                "It stopped where it is. Check the robot: the fault is cleared at the robot, not " +
-                    "from the app."))
+            events += AlertEvent.Show(RobotAlert(AlertKind.RouteFault, "GARBY needs help",
+                "It could not finish its trip and stopped where it is. Ask the supervisor to check GARBY."))
         }
         if (now != RobotState.Fault && faultShown) {
             faultShown = false
@@ -184,25 +181,24 @@ class RobotAlertTracker(
         if (heldSinceMs == 0L) heldSinceMs = nowMs
         if (nowMs - heldSinceMs < blockedAfterMs) return emptyList()
         // "Confirming clearance" is a release in progress: keep the reason already shown.
-        val reason = if (hold.startsWith("Confirming") && blockedText.isNotEmpty()) blockedText else hold
+        val reason = if (hold.startsWith("Confirming") && blockedText.isNotEmpty()) blockedText else plainHold(hold)
         if (reason == blockedText) return emptyList()
         blockedText = reason
-        val step = status.routeLeg.trim().takeIf { it.isNotEmpty() }?.let { " Step: $it." }.orEmpty()
-        return listOf(AlertEvent.Show(RobotAlert(AlertKind.Blocked, "GARBY is blocked",
-            "$reason.$step GARBY carries on by itself once this clears.")))
+        return listOf(AlertEvent.Show(RobotAlert(AlertKind.Blocked, "GARBY is waiting",
+            "$reason. GARBY goes on by itself when the way is clear.")))
     }
 
     private fun departed(now: RobotState?): RobotAlert = when (now) {
-        RobotState.Returning -> RobotAlert(AlertKind.Departed, "GARBY is returning to base",
-            "Driving the return route to its station.")
+        RobotState.Returning -> RobotAlert(AlertKind.Departed, "GARBY is going back to the Base",
+            "Keep its way clear.")
         RobotState.Reversing -> RobotAlert(AlertKind.Departed, "GARBY is driving back to the start",
             when (towardBase) {
-                true -> "Reverse to start: back along the outbound route to base."
-                false -> "Reverse to start: back along the return route to the collection point."
-                null -> "Reverse to start: back to where the interrupted route began."
+                true -> "It goes back to the Base."
+                false -> "It goes back to the Collection area."
+                null -> "It goes back to where the trip began."
             })
         else -> RobotAlert(AlertKind.Departed, "GARBY is on its way",
-            "Driving to the collection point.")
+            "It drives to the Collection area. Keep its way clear.")
     }
 
     /** A new completed-route endpoint since the first one this tracker saw. */
@@ -217,10 +213,9 @@ class RobotAlertTracker(
         arrivalAtMs = arrival.confirmedAtMs
         return when (arrival.point) {
             RobotLocation.PointB -> AlertEvent.Show(RobotAlert(AlertKind.Arrived,
-                "GARBY reached the collection point",
-                "Parked at the disposal area. Empty the bin, then send GARBY back to base from the app."))
-            RobotLocation.PointA -> AlertEvent.Show(RobotAlert(AlertKind.Arrived, "GARBY is back at base",
-                "The return route is complete. GARBY is parked at its station."))
+                "GARBY is at the Collection area",
+                "Change the bag, then send GARBY back to the Base from the app."))
+            RobotLocation.PointA -> AlertEvent.Show(RobotAlert(AlertKind.Arrived, "GARBY is back at the Base", "It is parked and ready for its next trip."))
             else -> null
         }
     }

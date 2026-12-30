@@ -1,8 +1,11 @@
 package com.thesis.garby.notifications
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
+import com.thesis.garby.firestore.KEY_LOGIN_AT
+import com.thesis.garby.firestore.loginStore
 import com.thesis.garby.network.NetworkConnectivityManager
 import com.thesis.garby.performance.GarbyDispatchers
 import com.thesis.garby.realtime.AlertEvent
@@ -51,7 +54,7 @@ object RobotAlertWatcher {
         synchronized(this) {
             if (job?.isActive == true) return
             job = scope.launch {
-                signedInUser().collectLatest { uid ->
+                signedInUser(app).collectLatest { uid ->
                     if (uid.isEmpty()) GarbyNotificationHelper.cancelAlerts(app) else watch(app)
                 }
             }
@@ -91,12 +94,20 @@ object RobotAlertWatcher {
         true
     }
 
-    private fun signedInUser(): Flow<String> = callbackFlow {
+    /** Empty after "Sign out", which keeps the phone's Firebase user. */
+    private fun signedInUser(context: Context): Flow<String> = callbackFlow {
         val auth = FirebaseAuth.getInstance()
-        val listener = FirebaseAuth.AuthStateListener { current ->
-            trySend(current.currentUser?.uid.orEmpty())
+        val login = loginStore(context)
+        fun update() {
+            trySend(if (login.contains(KEY_LOGIN_AT)) auth.currentUser?.uid.orEmpty() else "")
         }
-        auth.addAuthStateListener(listener)
-        awaitClose { auth.removeAuthStateListener(listener) }
+        val onUser = FirebaseAuth.AuthStateListener { update() }
+        val onLogin = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> update() }
+        auth.addAuthStateListener(onUser)
+        login.registerOnSharedPreferenceChangeListener(onLogin)
+        awaitClose {
+            auth.removeAuthStateListener(onUser)
+            login.unregisterOnSharedPreferenceChangeListener(onLogin)
+        }
     }.distinctUntilChanged().conflate()
 }

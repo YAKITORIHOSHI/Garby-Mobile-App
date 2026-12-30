@@ -2,6 +2,7 @@ package com.thesis.garby.ui.glass
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ripple
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.thesis.garby.ui.theme.GarbyColors
@@ -91,10 +94,19 @@ internal fun Modifier.glassTabRail(
     }.selectableGroup()
 }
 
-internal fun Modifier.glassTab(selected: Boolean, onClick: () -> Unit): Modifier = selectable(
-    selected = selected,
-    interactionSource = null,
-    indication = TabRipple,
-    role = Role.Tab,
-    onClick = onClick
-)
+internal fun Modifier.glassTab(
+    selected: Boolean,
+    onDoubleClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+): Modifier {
+    if (onDoubleClick == null) {
+        return selectable(
+            selected = selected, interactionSource = null, indication = TabRipple,
+            role = Role.Tab, onClick = onClick
+        )
+    }
+    return combinedClickable(
+        interactionSource = null, indication = TabRipple, role = Role.Tab,
+        onDoubleClick = onDoubleClick, onClick = onClick
+    ).semantics { this.selected = selected }
+}

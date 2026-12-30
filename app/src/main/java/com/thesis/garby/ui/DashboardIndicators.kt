@@ -1,13 +1,15 @@
 package com.thesis.garby.ui
 
 import com.thesis.garby.realtime.DeviceUiState
-import com.thesis.garby.realtime.GasSensor
+import com.thesis.garby.realtime.ExecutorThresholds
 import com.thesis.garby.realtime.HealthLevel
 import com.thesis.garby.realtime.LoadLevel
+import com.thesis.garby.realtime.SensorReading
 import com.thesis.garby.realtime.SensorReadingUiState
 import com.thesis.garby.realtime.Severity
-import com.thesis.garby.realtime.gasBand
+import com.thesis.garby.realtime.isFresh
 import com.thesis.garby.realtime.isFreshTimestamp
+import com.thesis.garby.realtime.isUsableBinDistance
 import com.thesis.garby.realtime.loadLevel
 
 /** A display summary only. It never participates in dispatch or return readiness. */
@@ -20,36 +22,44 @@ data class SectionIndicator(
 /** Keeps the status symbol independent of its displayed wording. */
 enum class SectionIndicatorKind { Summary, Loading, Stale, Unavailable }
 
-fun binSectionIndicator(state: DeviceUiState): SectionIndicator {
+/** What the bin card says first (owner, 2026-12-24: plain words for the janitors). */
+fun binIndicator(state: DeviceUiState): SectionIndicator {
     val readings = listOf(state.weight, state.level)
     val values = listOf(
         state.weight.liveValue(state) { it >= 0f },
-        state.level.liveValue(state) { it >= 0f && it < 999f }
+        state.level.liveValue(state, ::isUsableBinDistance)
     )
-    val attention = when (values[0]?.let(::loadLevel)) {
-        LoadLevel.OutOfRange -> SectionIndicator("Check weight", Severity.High)
-        LoadLevel.AtTrigger -> SectionIndicator("Dispatch weight", Severity.Elevated)
-        LoadLevel.Filling -> SectionIndicator("Filling up", Severity.Elevated)
-        else -> null
+    val load = values[0]?.let(::loadLevel)
+    val alarm = state.alarmCauses()
+    return when {
+        state.isAtBinFillThreshold() || "bin level" in alarm || "weight" in alarm || load == LoadLevel.AtTrigger ->
+            SectionIndicator("Time to empty the bin", Severity.Elevated)
+        load == LoadLevel.OutOfRange -> SectionIndicator("The scale needs a check", Severity.High)
+        load == LoadLevel.Filling -> SectionIndicator("The bin is getting heavy", Severity.Elevated)
+        state.hasFreshBinNoEcho() -> SectionIndicator("The level cannot be seen now", Severity.Elevated)
+        else -> readingAvailability(readings, values, state, "The bin has room",
+            "One bin sensor gives no reading")
     }
-    return attention ?: readingAvailability(readings, values, state)
 }
 
-fun airSectionIndicator(state: DeviceUiState): SectionIndicator {
+internal fun DeviceUiState.hasFreshBinNoEcho(): Boolean = level.freshReading(this)?.noEcho == true
+
+internal fun DeviceUiState.isAtBinFillThreshold(): Boolean = level.freshReading(this)?.let { echo ->
+    !echo.noEcho && isUsableBinDistance(echo.value) && echo.value <= ExecutorThresholds.BIN_FULL_DISTANCE_CM
+} == true
+
+/** GARBY's own gas alarm decides; the readings only show that its sensors work. It never says "safe". */
+fun airIndicator(state: DeviceUiState): SectionIndicator {
     val readings = listOf(state.mq135, state.mq137, state.mq4)
-    val sensors = listOf(GasSensor.Mq135, GasSensor.Mq137, GasSensor.Mq4)
     val values = readings.map { it.liveValue(state) { value -> value >= 0f } }
-    val severity = sensors.zip(values).mapNotNull { (sensor, value) ->
-        value?.let { gasBand(sensor, it)?.severity }
-    }.maxOrNull()
-    // A fresh warning remains visible even if another sensor has stopped reporting.
-    return when (severity) {
-        Severity.Danger -> SectionIndicator("Danger band", severity)
-        Severity.High -> SectionIndicator("High readings", severity)
-        Severity.Elevated -> SectionIndicator("Elevated", severity)
-        else -> readingAvailability(readings, values, state)
-    }
+    if ("gas" in state.alarmCauses()) return SectionIndicator("Strong gas near the bin", Severity.High)
+    return readingAvailability(readings, values, state, "No gas alarm",
+        "${values.count { it != null }} of 3 gas sensors work")
 }
+
+private fun DeviceUiState.alarmCauses(): List<String> =
+    operator?.takeIf { it.connected && it.isFresh(nowMs) && cloudConnected && internetAvailable }
+        ?.alarm?.split(",").orEmpty()
 
 /** Uses the very same levels shown on the system tiles, including unknown Pi reports. */
 fun systemSectionIndicator(levels: List<HealthLevel>): SectionIndicator {
@@ -65,28 +75,31 @@ fun systemSectionIndicator(levels: List<HealthLevel>): SectionIndicator {
     }
 }
 
-private fun SensorReadingUiState.liveValue(state: DeviceUiState, valid: (Float) -> Boolean): Float? {
-    val sample = reading ?: return null
-    return sample.value.takeIf {
+private fun SensorReadingUiState.freshReading(state: DeviceUiState): SensorReading? =
+    reading?.takeIf { sample ->
         !isLoading && error == null && !isStale && state.cloudConnected && state.internetAvailable &&
-            isFreshTimestamp(sample.updatedAtMs, state.nowMs) && it.isFinite() && valid(it)
+            isFreshTimestamp(sample.updatedAtMs, state.nowMs) && sample.value.isFinite()
     }
-}
+
+private fun SensorReadingUiState.liveValue(state: DeviceUiState, valid: (Float) -> Boolean): Float? =
+    freshReading(state)?.value?.takeIf(valid)
 
 private fun readingAvailability(
     readings: List<SensorReadingUiState>,
     liveValues: List<Float?>,
-    state: DeviceUiState
+    state: DeviceUiState,
+    allLive: String,
+    someLive: String
 ): SectionIndicator {
     val live = liveValues.count { it != null }
     return when {
-        live == readings.size -> SectionIndicator("$live/${readings.size} live", Severity.Normal)
-        live > 0 -> SectionIndicator("$live/${readings.size} live", Severity.Elevated)
-        readings.all { it.isLoading } -> SectionIndicator("Loading", kind = SectionIndicatorKind.Loading)
+        live == readings.size -> SectionIndicator(allLive, Severity.Normal)
+        live > 0 -> SectionIndicator(someLive, Severity.Elevated)
+        readings.all { it.isLoading } -> SectionIndicator("Checking…", kind = SectionIndicatorKind.Loading)
         readings.any { sample ->
             sample.reading != null && (sample.isStale || !state.cloudConnected ||
                 !state.internetAvailable || !isFreshTimestamp(sample.reading.updatedAtMs, state.nowMs))
-        } -> SectionIndicator("Stale", kind = SectionIndicatorKind.Stale)
-        else -> SectionIndicator("No data", kind = SectionIndicatorKind.Unavailable)
+        } -> SectionIndicator("Old information", kind = SectionIndicatorKind.Stale)
+        else -> SectionIndicator("No information yet", kind = SectionIndicatorKind.Unavailable)
     }
 }

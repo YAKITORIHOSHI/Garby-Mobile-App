@@ -48,15 +48,14 @@ class DisposalLogicTest {
         for (status in listOf(DisposalStatus.Pending, DisposalStatus.Dispatching, DisposalStatus.Unknown)) {
             val command = DisposalCommand("a".repeat(32), now - 500_000L, "operator", status)
             assertNotNull(block(state = loaded.copy(command = command)))
-            assertFalse(disposalMessage(command, now).orEmpty().contains("Accepted"))
+            assertFalse(disposalMessage(command, now).orEmpty().contains("took the trip"))
         }
     }
 
     @Test fun cloudWriteAndControllerAcceptanceAreDifferentStates() {
         val command = DisposalCommand("a".repeat(32), now, "operator", DisposalStatus.Pending)
         assertTrue(disposalMessage(command, now).orEmpty().contains("Waiting for GARBY"))
-        assertTrue(disposalMessage(command.copy(status = DisposalStatus.Accepted), now)
-            .orEmpty().contains("Follow the robot status for arrival"))
+        assertEquals("GARBY took the trip.", disposalMessage(command.copy(status = DisposalStatus.Accepted), now))
         assertEquals(DisposalStatus.Unknown, DisposalStatus.fromWire("done"))
     }
 

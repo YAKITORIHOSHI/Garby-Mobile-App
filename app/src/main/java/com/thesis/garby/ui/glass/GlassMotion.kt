@@ -53,27 +53,25 @@ import com.thesis.garby.ui.theme.GarbyColors
 // -------------------------------------------------------------------------------------------
 // Screen changes
 // -------------------------------------------------------------------------------------------
-// The incoming page follows the dock selection. The conservative profile uses a short slide.
+// Both screens travel one viewport width together in the direction of the dock selection.
 
 fun tabEnter(fromIndex: Int, toIndex: Int, reducedEffects: Boolean): EnterTransition {
     if (toIndex == fromIndex) return EnterTransition.None
     val direction = toIndex.compareTo(fromIndex)
-    if (reducedEffects) {
-        return slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { width -> direction * width / 18 }
+    return slideInHorizontally(tween(tabSlideDuration(reducedEffects), easing = FastOutSlowInEasing)) { width ->
+        direction * width
     }
-    return slideInHorizontally(
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium)
-    ) { width -> direction * width / 10 } +
-        fadeIn(tween(240, easing = FastOutSlowInEasing))
 }
 
 fun tabExit(fromIndex: Int, toIndex: Int, reducedEffects: Boolean): ExitTransition {
-    if (reducedEffects || toIndex == fromIndex) return ExitTransition.None
+    if (toIndex == fromIndex) return ExitTransition.None
     val direction = fromIndex.compareTo(toIndex)
-    return slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { width ->
-        direction * width / 16
-    } + fadeOut(tween(170))
+    return slideOutHorizontally(tween(tabSlideDuration(reducedEffects), easing = FastOutSlowInEasing)) { width ->
+        direction * width
+    }
 }
+
+private fun tabSlideDuration(reducedEffects: Boolean) = if (reducedEffects) 160 else 240
 
 /** Content that rises into place when it replaces its skeleton. */
 @Composable
@@ -151,7 +149,7 @@ fun SkeletonBar(modifier: Modifier = Modifier, height: Dp = 14.dp, phase: State<
 @Composable
 fun SkeletonCard(label: String, modifier: Modifier = Modifier, lines: Int = 3) {
     val phase = rememberSheenPhase()
-    GlassPanel(modifier = modifier.semantics { contentDescription = label }) {
+    GlassPanel(modifier = modifier.fillMaxWidth().semantics { contentDescription = label }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SkeletonBar(Modifier.fillMaxWidth(0.42f), height = 18.dp, phase = phase)
             repeat(lines) { index ->

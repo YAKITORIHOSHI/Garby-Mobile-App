@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Activity tab's general status and the Logs tab (owner, 2026-11-19). */
+/** The Status tab's parts and the Developer tab's log (owner, 2026-11-19). */
 class PartsAndLogsTest {
     private val now = 1_800_000_000_000L
 

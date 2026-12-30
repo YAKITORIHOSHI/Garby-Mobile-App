@@ -18,7 +18,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -36,7 +35,6 @@ import java.util.TimeZone
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -115,15 +113,22 @@ sealed interface ReturnSubmission {
 object GarbyRealtimeDb {
 
     private const val TAG = "GarbyRTDB"
-    private const val MAX_RETRY_ATTEMPTS = 8
     private const val MAX_SERVER_OFFSET_MS = 86_400_000L
     private val validDeviceId = Regex("^[A-Za-z0-9_-]{1,64}$")
 
     private val monitoringScope by lazy { CoroutineScope(SupervisorJob() + GarbyDispatchers.background) }
     private val sharedConnection by lazy { observeConnectionState().shareWhileObserved(monitoringScope) }
-    private val sharedMonitoringClock by lazy { monitoringClock().shareWhileObserved(monitoringScope) }
+    // Every age on screen is measured on the server's clock, like the times it is compared with:
+    // on a phone whose own clock was wrong, GARBY read "Offline" while it was reporting.
+    private val sharedMonitoringClock by lazy {
+        combine(monitoringClock(), serverTimeOffsetMs.onStart { emit(knownServerOffsetMs) }) { now, offset -> now + offset }
+            .shareWhileObserved(monitoringScope)
+    }
+    internal val dashboardRefresh = MonitoringRefresh()
+    internal val reportRefresh = MonitoringRefresh()
     private val sharedDeviceStatus by lazy {
-        observeDeviceStatus(RtdbConstants.DEFAULT_DEVICE_ID).shareWhileObserved(monitoringScope)
+        reportRefresh.results { observeDeviceStatus(RtdbConstants.DEFAULT_DEVICE_ID) }
+            .shareLatestWhileObserved(monitoringScope)
     }
 
     /** Latest `.info/serverTimeOffset`, refreshed while [serverTimeOffsetMs] is collected. */
@@ -164,14 +169,16 @@ object GarbyRealtimeDb {
             ?: snapshot.child("at").getLongOrNull()
             ?: snapshot.child("lastSeen").getLongOrNull()
             ?: 0L
-        // The Pi publishes 999 (bin distance) and -1 (weight, gases) when a sensor is unavailable.
+        // Match the timeout to this update in case an older Pi leaves a prior field behind.
+        val noEcho = sensorKey == SensorKey.Level && rawVal == 999.0 && rawUpdatedAt > 0L &&
+            snapshot.child("noEchoAt").getLongOrNull() == rawUpdatedAt
         val isOfflineSentinel = when (sensorKey) {
-            SensorKey.Level -> rawVal >= 999.0
+            SensorKey.Level -> rawVal >= 999.0 && !noEcho
             SensorKey.Weight, SensorKey.Mq135, SensorKey.Mq137, SensorKey.Mq4 -> rawVal < 0.0
         }
         val updatedAt = if (isOfflineSentinel) 0L else rawUpdatedAt
 
-        return SensorReading(rawVal.toFloat(), unit, sensorType, updatedAt)
+        return SensorReading(rawVal.toFloat(), unit, sensorType, updatedAt, noEcho = noEcho)
     }
 
     /** One connection listener shared by the dashboard and return workflow while observed. */
@@ -200,10 +207,8 @@ object GarbyRealtimeDb {
             .map { snapshot ->
                 if (snapshot.getBooleanOrNull() == true) ConnectionState.Connected else ConnectionState.Reconnecting
             }
-            .retryTransientWithJitter(MAX_RETRY_ATTEMPTS)
-            .catch { error ->
-                if (error is CancellationException) throw error
-                Log.w(TAG, "Connection-state listener stopped", error)
+            .reattaching { error ->
+                Log.w(TAG, "Connection-state listener stopped; attaching again", error)
                 emit(ConnectionState.Disconnected)
             }
             .distinctUntilChanged()
@@ -241,6 +246,12 @@ object GarbyRealtimeDb {
 
     /** The phone clock corrected by the last known Firebase server offset. */
     fun serverNowMs(): Long = System.currentTimeMillis() + knownServerOffsetMs
+
+    /** Drops a connection that died while the phone slept and opens a new one; Firebase alone notices after up to a minute. */
+    fun reconnect() {
+        database.goOffline()
+        database.goOnline()
+    }
 
     private sealed interface SensorEvent {
         data class Raw(
@@ -385,10 +396,8 @@ object GarbyRealtimeDb {
             .conflate()
             .onStart { emit(SensorEvent.Loading) }
             .map { it.toReadingState(sensorKey) }
-            .retryTransientWithJitter(MAX_RETRY_ATTEMPTS)
-            .catch { error ->
-                if (error is CancellationException) throw error
-                Log.w(TAG, "${sensorKey.storageKey} stream failed", error)
+            .reattaching { error ->
+                Log.w(TAG, "${sensorKey.storageKey} stream failed; attaching again", error)
                 emit(SensorUiState.Error("${sensorKey.displayName} unavailable"))
             }
             .distinctUntilChanged()
@@ -405,9 +414,13 @@ object GarbyRealtimeDb {
      * The Pi's status: `devices/<id>/status` (current schema) with `RASPI/STATES` as the legacy
      * fallback. Both are needed before an absent record is reported as never seen.
      */
-    fun deviceStatus(deviceId: String = RtdbConstants.DEFAULT_DEVICE_ID): Flow<DeviceStatus> {
+    fun deviceStatus(deviceId: String = RtdbConstants.DEFAULT_DEVICE_ID): Flow<DeviceStatus> =
+        deviceStatusUpdates(deviceId).map { it.getOrThrow() }
+
+    internal fun deviceStatusUpdates(deviceId: String): Flow<Result<DeviceStatus>> {
         requireValidDeviceId(deviceId)
-        return if (deviceId == RtdbConstants.DEFAULT_DEVICE_ID) sharedDeviceStatus else observeDeviceStatus(deviceId)
+        return if (deviceId == RtdbConstants.DEFAULT_DEVICE_ID) sharedDeviceStatus
+        else reportRefresh.results { observeDeviceStatus(deviceId) }
     }
 
     private fun observeDeviceStatus(deviceId: String): Flow<DeviceStatus> {
@@ -457,7 +470,6 @@ object GarbyRealtimeDb {
             .mapNotNull { snapshots ->
                 extractDeviceStatus(snapshots.raspiStates, snapshots.deviceStatus)
             }
-            .retryTransientWithJitter(MAX_RETRY_ATTEMPTS)
             .distinctUntilChanged()
             .conflate()
             .flowOn(GarbyDispatchers.background)
@@ -535,7 +547,6 @@ object GarbyRealtimeDb {
         }
             .conflate()
             .map { extractReturnCommand(it) }
-            .retryTransientWithJitter(MAX_RETRY_ATTEMPTS)
             .distinctUntilChanged()
             .conflate()
             .flowOn(GarbyDispatchers.background)
@@ -568,7 +579,6 @@ object GarbyRealtimeDb {
             ref.addValueEventListener(listener)
             awaitClose { ref.removeEventListener(listener) }
         }.conflate().map { extractDisposalCommand(it) }
-            .retryTransientWithJitter(MAX_RETRY_ATTEMPTS)
             .distinctUntilChanged().conflate().flowOn(GarbyDispatchers.background)
     }
 
@@ -632,12 +642,12 @@ object GarbyRealtimeDb {
                                 val written = snapshot?.let { extractDisposalCommand(it) }
                                 continuation.resume(when {
                                     !committed -> DisposalSubmission.NotSent(
-                                        "Request status changed. Refresh and try again; nothing was sent.")
+                                        "Another request came first. Nothing was sent. Try again.")
                                     written != null && written.requestId == requestId &&
                                         written.requestedBy == requestedBy && written.requestedAtMs > 0L ->
                                         DisposalSubmission.Sent(written)
                                     else -> DisposalSubmission.Unconfirmed(
-                                        "Request identity was not confirmed. Check GARBY before trying again.", requestId)
+                                        "GARBY did not answer. Check GARBY before you try again.", requestId)
                                 })
                             }
                         }
@@ -652,7 +662,7 @@ object GarbyRealtimeDb {
             Log.w(TAG, "Manual disposal submission failed", error)
         }
         return if (writeAttempted) DisposalSubmission.Unconfirmed(
-            "Delivery not confirmed. Check GARBY and the request status before trying again.", requestId
+            "GARBY did not answer. Check GARBY before you try again.", requestId
         ) else DisposalSubmission.NotSent("The request could not be prepared. Nothing was sent.")
     }
 
@@ -677,7 +687,7 @@ object GarbyRealtimeDb {
         var writeAttempted = false
         try {
             if (!NetworkConnectivityManager.isNetworkConnected()) {
-                return ReturnSubmission.NotSent("This phone has no validated internet connection.")
+                return ReturnSubmission.NotSent("This phone is offline. Nothing was sent.")
             }
 
             waitForFirebaseConnection()
@@ -760,18 +770,15 @@ object GarbyRealtimeDb {
     private fun notReadyMessage(unmet: ReturnCheck, status: DeviceStatus?): String = when (unmet) {
         ReturnCheck.AtDestination -> {
             val state = status?.robotState
-            if (state != null && state != RobotState.AtDestination) {
-                "GARBY is no longer waiting at the collection point (state: ${state.wireValue})."
-            } else {
-                "GARBY is not reporting a completed outbound route."
-            }
+            if (state != null && state != RobotState.AtDestination) "GARBY is no longer at the Collection area."
+            else "GARBY has not reported that it is at the Collection area."
         }
-        ReturnCheck.RobotOnline -> "GARBY's Pi heartbeat is stale."
-        ReturnCheck.BleLink -> "The Pi has lost its BLE link to the robot."
-        ReturnCheck.Lidar -> "The Pi does not report healthy LiDAR scans."
+        ReturnCheck.RobotOnline -> "GARBY is not reporting. Is it switched on?"
+        ReturnCheck.BleLink -> "GARBY's parts are still connecting."
+        ReturnCheck.Lidar -> "GARBY cannot see around itself yet."
         ReturnCheck.Cloud -> "This phone is not connected to GARBY online."
-        ReturnCheck.Internet -> "This phone has no validated internet connection."
-        ReturnCheck.NoReturnInFlight -> "Another return request is still in progress."
+        ReturnCheck.Internet -> "This phone is offline."
+        ReturnCheck.NoReturnInFlight -> "GARBY is already on its way back."
     } + " Nothing was sent."
 
     /**
@@ -831,28 +838,6 @@ object GarbyRealtimeDb {
     private fun requireValidDeviceId(deviceId: String) {
         require(validDeviceId.matches(deviceId)) { "Invalid device id" }
     }
-
-    private fun Throwable.isTransientRtdbFailure(): Boolean {
-        val error = this as? RtdbCancelledException ?: return false
-        return error.code == DatabaseError.DISCONNECTED ||
-            error.code == DatabaseError.NETWORK_ERROR ||
-            error.code == DatabaseError.UNAVAILABLE
-    }
-
-    private fun <T> Flow<T>.retryTransientWithJitter(maxAttempts: Int): Flow<T> =
-        retryWhen { cause, attempt ->
-            if (!cause.isTransientRtdbFailure() || attempt >= maxAttempts.toLong()) {
-                false
-            } else {
-                val exponent = min(attempt.toInt(), 4)
-                val baseMs = 750L * (1L shl exponent)
-                val jitterMs = (baseMs * 0.25).toLong()
-                val delayMs = baseMs + kotlin.random.Random.nextLong(-jitterMs, jitterMs + 1L)
-                Log.d(TAG, "Transient RTDB retry ${attempt + 1}/$maxAttempts in ${delayMs}ms")
-                delay(delayMs.coerceAtLeast(250L).milliseconds)
-                true
-            }
-        }
 
     private class RtdbCancelledException(
         val code: Int,

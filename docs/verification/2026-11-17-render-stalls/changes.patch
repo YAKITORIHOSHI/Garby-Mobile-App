@@ -223,7 +223,7 @@
 -                        modifier = Modifier.semantics { heading() }
 -                    )
 -                    Text(
--                        "Operator console",
+-                        "Operator Remote",
 -                        style = MaterialTheme.typography.titleMedium,
 -                        color = GarbyColors.Rose
 -                    )
@@ -246,7 +246,7 @@
 +                            modifier = Modifier.semantics { heading() }
 +                        )
 +                        Text(
-+                            "Operator console",
++                            "Operator Remote",
 +                            style = MaterialTheme.typography.titleMedium,
 +                            color = GarbyColors.Rose
 +                        )

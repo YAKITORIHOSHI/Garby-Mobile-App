@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Home
@@ -51,9 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.thesis.garby.ui.GarbyGuide.Tone
 import com.thesis.garby.ui.GarbyGuide.Topic
-import com.thesis.garby.ui.glass.GlassButton
-import com.thesis.garby.ui.glass.GlassFullScreenDialog
-import com.thesis.garby.ui.glass.GlassIconButton
 import com.thesis.garby.ui.glass.GlassPanel
 import com.thesis.garby.ui.glass.GlassScaffold
 import com.thesis.garby.ui.glass.GlassShapes
@@ -66,36 +62,18 @@ import com.thesis.garby.ui.glass.glassSurface
 import com.thesis.garby.ui.theme.GarbyColors
 
 /**
- * "How to use GARBY" as a page of its own (owner, 2026-11-20: "have a decent design and spacing
- * for it? it was too compressed"). Until then it was a dialog card: about 260 dp of text width on
- * a phone and eight paragraphs scrolling inside 420 dp. Now it uses the screen: a heading per
- * part, one card per step, short numbered or bulleted lines and a colour key with real dots.
- * The words are in [GarbyGuide]; the "i" at the top of Controls opens it. Close or the phone's
- * Back returns to the tab.
+ * The Help tab: a heading per part, one card per step, short numbered or bulleted lines and a
+ * colour key with real dots. The words are in [GarbyGuide].
  */
 @Composable
-fun GarbyGuideSheet(onClose: () -> Unit) {
-    GlassFullScreenDialog(onDismissRequest = onClose) {
-        GlassScaffold(
-            topBar = {
-                GlassTopBar(
-                    title = GarbyGuide.title,
-                    subtitle = "For everyone who looks after GARBY",
-                    actions = {
-                        GlassIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Close the guide",
-                            onClick = onClose
-                        )
-                    }
-                )
-            }
-        ) { padding -> InstructionsList(padding, onClose) }
-    }
+fun HelpScreen() {
+    GlassScaffold(
+        topBar = { GlassTopBar(title = "Help", subtitle = GarbyGuide.title) }
+    ) { padding -> InstructionsList(padding) }
 }
 
 @Composable
-private fun InstructionsList(padding: PaddingValues, onClose: () -> Unit) {
+private fun InstructionsList(padding: PaddingValues) {
     val direction = LocalLayoutDirection.current
     val sections = remember {
         GarbyGuide.Section.entries.map { section ->
@@ -130,15 +108,6 @@ private fun InstructionsList(padding: PaddingValues, onClose: () -> Unit) {
                 }
             }
             item(key = "support") { SupportCard() }
-            item(key = "close") {
-                GlassButton(
-                    "Got it",
-                    onClick = onClose,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                )
-            }
         }
     }
 }

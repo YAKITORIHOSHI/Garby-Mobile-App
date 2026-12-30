@@ -15,9 +15,6 @@ import com.thesis.garby.realtime.RobotAlert
 
 object GarbyNotificationHelper {
     const val CHANNEL_ID = "garby_status_channel"
-    const val EXTRA_OPEN_DASHBOARD = "skip_start"
-    const val EXTRA_NAVIGATE_TO = "navigate_to"
-    const val DESTINATION_DASHBOARD = "main_dashboard"
 
     private const val GROUP_KEY_GARBY = "com.thesis.garby.GARBY_ALERTS"
     private const val SUMMARY_ID = 1000
@@ -28,10 +25,10 @@ object GarbyNotificationHelper {
     fun createNotificationChannel(context: Context) {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "GARBY run and status alerts",
+            "GARBY's trips and alerts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Runs, arrivals, a blocked route, the emergency stop and lost reports"
+            description = "Trips, arrivals, waiting for a clear way, the red STOP and lost reports"
             enableVibration(true)
         }
         val notificationManager =
@@ -40,14 +37,14 @@ object GarbyNotificationHelper {
     }
 
     fun showRunningToDestinationNotification(context: Context) {
-        showNotification(context, "GARBY is on its way", "GARBY is driving to the collection point.")
+        showNotification(context, "GARBY is on its way", "It drives to the Collection area. Keep its way clear.")
     }
 
     fun showReadyToReturnNotification(context: Context) {
         showNotification(
             context,
             "GARBY is waiting",
-            "GARBY is at the collection point. Empty the bin, then send it back to base."
+            "GARBY is at the Collection area. Change the bag, then send it back to the Base."
         )
     }
 
@@ -80,8 +77,6 @@ object GarbyNotificationHelper {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(EXTRA_OPEN_DASHBOARD, true)
-            putExtra(EXTRA_NAVIGATE_TO, DESTINATION_DASHBOARD)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

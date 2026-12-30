@@ -1,5 +1,6 @@
 package com.thesis.garby
 
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,7 @@ import com.thesis.garby.network.NetworkConnectivityManager
 import com.thesis.garby.performance.GarbyDispatchers
 import com.thesis.garby.realtime.ConnectionState
 import com.thesis.garby.realtime.DeveloperLock
+import com.thesis.garby.realtime.FrontRangeSweepFrame
 import com.thesis.garby.realtime.GarbyRealtimeDb
 import com.thesis.garby.realtime.GeneralStatus
 import com.thesis.garby.realtime.resolveGeneralStatus
@@ -16,6 +18,7 @@ import com.thesis.garby.realtime.LogLine
 import com.thesis.garby.realtime.MapFrame
 import com.thesis.garby.realtime.clearMarkFor
 import com.thesis.garby.realtime.MapLease
+import com.thesis.garby.realtime.MonitoringRefresh
 import com.thesis.garby.realtime.NudgeLeaseUpdate
 import com.thesis.garby.realtime.OperatorAction
 import com.thesis.garby.realtime.OperatorCommand
@@ -27,17 +30,20 @@ import com.thesis.garby.realtime.OperatorSubmission
 import com.thesis.garby.realtime.PhoneNudgeLease
 import com.thesis.garby.realtime.RtdbConstants
 import com.thesis.garby.realtime.RunProgram
+import com.thesis.garby.realtime.SweepLeaseResult
+import com.thesis.garby.realtime.SweepLeaseUpdate
+import com.thesis.garby.realtime.frontRangeSweepBlockReason
 import com.thesis.garby.realtime.observeMapSession
 import com.thesis.garby.realtime.operatorBlockReason
-import com.thesis.garby.realtime.operatorOutcomeText
 import com.thesis.garby.realtime.runStartLimitsBlock
 import com.thesis.garby.realtime.isFresh
+import com.thesis.garby.realtime.reattaching
 import com.thesis.garby.ui.StopButtonState
+import com.thesis.garby.ui.homeOutcomeText
 import com.thesis.garby.ui.stopButtonState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -46,7 +52,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
@@ -61,7 +66,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 
-/** Everything the bottom bar, the Controls tab and the Map tab draw. */
+/** Everything the bottom bar and the Home, Map and Developer tabs draw of the robot's controls. */
 data class OperatorUiState(
     val status: OperatorStatus? = null,
     /** False until the first answer from the database, so "no data" is not shown as "not running". */
@@ -80,7 +85,7 @@ data class OperatorUiState(
     val uid: String = "",
     /** The database refused this phone's map lease: it is not on the operator list. */
     val mapRefused: Boolean = false,
-    /** The Pi's log, oldest first, while the Logs tab is on screen (2026-11-19). */
+    /** The Pi's log, oldest first, while the Logs page is on screen (2026-11-19). */
     val logs: List<LogLine> = emptyList(),
     val logsLoaded: Boolean = false,
     val logsRefused: Boolean = false,
@@ -90,12 +95,45 @@ data class OperatorUiState(
     val heldNudge: OperatorAction? = null
 )
 
-/** Home observes this projection rather than map frames or the complete operator state. */
-data class HomeStopState(
-    val blockedReason: String? = "Waiting for GARBY to report.",
-    val sending: Boolean = false,
-    val outcome: String? = null
+internal data class FrontRangeSweepUiState(
+    val active: Boolean = false,
+    val frame: FrontRangeSweepFrame? = null,
+    val message: String? = null
 )
+
+internal fun OperatorUiState.sweepBlocked(now: Long = nowMs): String? =
+    frontRangeSweepBlockReason(status, now, online, cloudConnected, sending != null || heldNudge != null)
+
+/** The requests Home offers besides its two trips. */
+val HOME_REQUESTS = listOf(OperatorAction.Continue, OperatorAction.Reverse, OperatorAction.Release,
+    OperatorAction.PiShutdown, OperatorAction.PiReboot)
+
+/** Home observes this projection rather than map frames or the complete operator state. */
+data class HomeControls(
+    /** Why each of [HOME_REQUESTS] cannot be sent now; null when it can. */
+    val blocked: Map<OperatorAction, String?> = HOME_REQUESTS.associateWith { "Waiting for GARBY to report." },
+    val sending: OperatorAction? = null,
+    /** What became of [last], a request of the last two minutes. */
+    val outcome: String? = null,
+    val last: OperatorAction? = null
+)
+
+internal fun homeControls(state: OperatorUiState): HomeControls {
+    val last = state.command?.takeIf { state.nowMs - it.requestedAtMs < 120_000L }
+    val action = state.sending ?: OperatorAction.fromWire(last?.action)
+    return HomeControls(
+        blocked = HOME_REQUESTS.associateWith {
+            if (it == OperatorAction.PiReboot && state.status?.bootStart == false) {
+                "GARBY does not start again by itself. Ask the supervisor."
+            } else {
+                operatorBlockReason(it, state.status, state.nowMs, state.online, state.sending != null, state.cloudConnected)
+            }
+        },
+        sending = state.sending,
+        outcome = if (state.sending != null) null else state.notice ?: homeOutcomeText(last, state.nowMs),
+        last = action?.takeIf { it in HOME_REQUESTS }
+    )
+}
 
 /** Map frames and clock ticks cannot redraw navigation unless the stop button actually changes. */
 internal fun Flow<OperatorUiState>.stopButtonStates(): Flow<StopButtonState> = map { state ->
@@ -114,7 +152,7 @@ internal fun Flow<OperatorUiState>.stopButtonStates(): Flow<StopButtonState> = m
 }.distinctUntilChanged().conflate()
 
 /**
- * Activity-scoped, so the stop button under every tab and the Controls tab share one state.
+ * Activity-scoped, so the stop button under every tab and the Developer tab share one state.
  * Listeners run only while [observeWhileVisible] / [observeMapWhileVisible] are being collected.
  */
 class OperatorViewModel : ViewModel() {
@@ -125,23 +163,16 @@ class OperatorViewModel : ViewModel() {
     // closed or Lock is pressed. Shared by every tab, so leaving Controls does not lock it again.
     private val _developerUnlocked = MutableStateFlow(false)
     val developerUnlocked: StateFlow<Boolean> = _developerUnlocked.asStateFlow()
-    val homeStopState: StateFlow<HomeStopState> = uiState.map { state ->
-        HomeStopState(
-            blockedReason = operatorBlockReason(OperatorAction.Release, state.status, state.nowMs,
-                state.online, state.sending != null, state.cloudConnected),
-            sending = state.sending == OperatorAction.Release,
-            outcome = state.notice ?: operatorOutcomeText(
-                state.command?.takeIf { it.action == OperatorAction.Release.wire }, state.nowMs)
-        )
-    }.distinctUntilChanged().conflate().flowOn(GarbyDispatchers.background)
+    val homeControls: StateFlow<HomeControls> = uiState.map(::homeControls)
+        .distinctUntilChanged().conflate().flowOn(GarbyDispatchers.background)
         .stateIn(viewModelScope,
-            SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0), HomeStopState())
+            SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0), HomeControls())
     val stopState: StateFlow<StopButtonState> = uiState.stopButtonStates()
         .flowOn(GarbyDispatchers.background)
         .stateIn(viewModelScope,
             SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0),
             StopButtonState.PiUnavailable)
-    /** The Activity tab's general status (2026-11-19): redrawn only when a part changes. */
+    /** The Status tab's parts (2026-11-19): redrawn only when a part changes. */
     val generalStatus: StateFlow<GeneralStatus> = uiState.map { state ->
         resolveGeneralStatus(state.status, state.statusLoaded, state.nowMs)
     }.distinctUntilChanged().conflate().flowOn(GarbyDispatchers.background)
@@ -150,6 +181,14 @@ class OperatorViewModel : ViewModel() {
             GeneralStatus())
     private var sendJob: Job? = null
     private var nudgeJob: Job? = null
+    private var frontRangeSweepJob: Job? = null
+    private val _frontRangeSweep = MutableStateFlow(FrontRangeSweepUiState())
+    internal val frontRangeSweep = _frontRangeSweep.asStateFlow()
+    private val mapRefresh = MonitoringRefresh()
+    private val logsRefresh = MonitoringRefresh()
+
+    fun refreshMap() = mapRefresh.request()
+    fun refreshLogs() = logsRefresh.request()
 
     /** Status, last request and a clock, for as long as the app is on screen. */
     suspend fun observeWhileVisible() {
@@ -161,25 +200,16 @@ class OperatorViewModel : ViewModel() {
                 }
             }
             launch(GarbyDispatchers.background) {
-                OperatorDb.operatorStatus(deviceId)
-                    .catch { error ->
-                        if (error is CancellationException) throw error
-                        Log.w(TAG, "Operator status stream failed", error)
-                        emit(null)
-                    }
-                    .collect { status: OperatorStatus? ->
-                        _uiState.update { it.copy(status = status, statusLoaded = true, nowMs = now()) }
-                    }
+                OperatorDb.operatorStatusUpdates(deviceId).collect { result ->
+                    result.exceptionOrNull()?.let { Log.w(TAG, "Operator status stream failed", it) }
+                    _uiState.update { it.copy(status = result.getOrNull(), statusLoaded = true, nowMs = now()) }
+                }
             }
             launch(GarbyDispatchers.background) {
-                OperatorDb.operatorCommand(deviceId)
-                    .catch { error ->
-                        if (error is CancellationException) throw error
-                        Log.w(TAG, "Operator command stream failed", error)
-                        emit(null)
-                    }
-                    .collect { command: OperatorCommand? ->
-                        _uiState.update { it.copy(command = command, nowMs = now()) }
+                OperatorDb.controlsRefresh.results { OperatorDb.operatorCommand(deviceId) }
+                    .collect { result ->
+                        result.exceptionOrNull()?.let { Log.w(TAG, "Operator command stream failed", it) }
+                        _uiState.update { it.copy(command = result.getOrNull(), nowMs = now()) }
                     }
             }
             launch(GarbyDispatchers.background) {
@@ -201,6 +231,17 @@ class OperatorViewModel : ViewModel() {
     /** Full scans are retained only while visible and receiving updates. */
     suspend fun observeMapWhileVisible() {
         try {
+            mapRefresh.observe { observeMap() }
+        } finally {
+            _uiState.update {
+                it.copy(frame = null, frameLoaded = false, mapSleeping = false, mapError = null)
+            }
+        }
+    }
+
+    private suspend fun observeMap() {
+        _uiState.update { it.copy(mapSleeping = false, mapError = null) }
+        try {
             coroutineScope {
                 launch(GarbyDispatchers.background) {
                     GarbyRealtimeDb.connectionState.collectLatest { connection: ConnectionState ->
@@ -220,8 +261,8 @@ class OperatorViewModel : ViewModel() {
                 }
                 launch(GarbyDispatchers.background) {
                     observeMapSession(
-                        frames = { OperatorDb.mapFrame(deviceId) },
-                        timestamps = { OperatorDb.mapTimestamp(deviceId) },
+                        frames = { OperatorDb.mapFrame(deviceId).reattaching { error -> onMapFailure(error) } },
+                        timestamps = { OperatorDb.mapTimestamp(deviceId).reattaching { error -> onMapFailure(error) } },
                         nowMs = ::now,
                         onFrame = { frame: MapFrame ->
                             _uiState.update {
@@ -238,21 +279,28 @@ class OperatorViewModel : ViewModel() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            Log.w(TAG, "Map stream failed", error)
-            _uiState.update {
-                it.copy(frame = null, frameLoaded = true, mapSleeping = true,
-                    mapError = "Map connection unavailable")
-            }
-            awaitCancellation() // Leave a static placeholder until the tab is opened again.
-        } finally {
-            _uiState.update {
-                it.copy(frame = null, frameLoaded = false, mapSleeping = false, mapError = null)
-            }
+            onMapFailure(error)
+        }
+    }
+
+    private fun onMapFailure(error: Throwable) {
+        Log.w(TAG, "Map stream failed", error)
+        _uiState.update {
+            it.copy(frame = null, frameLoaded = true, mapSleeping = true, mapError = "Map connection unavailable")
         }
     }
 
     /** The Pi's log, leased like the map: it is written only while this tab is on screen. */
     suspend fun observeLogsWhileVisible() {
+        try {
+            logsRefresh.observe { observeLogs() }
+        } finally {
+            _uiState.update { it.copy(logs = emptyList(), logsLoaded = false, logsError = null) }
+        }
+    }
+
+    private suspend fun observeLogs() {
+        _uiState.update { it.copy(logsError = null) }
         try {
             coroutineScope {
                 launch(GarbyDispatchers.background) {
@@ -271,7 +319,7 @@ class OperatorViewModel : ViewModel() {
                     }
                 }
                 launch(GarbyDispatchers.background) {
-                    OperatorDb.logLines(deviceId).collect { lines: List<LogLine> ->
+                    OperatorDb.logLines(deviceId).reattaching { error -> onLogsFailure(error) }.collect { lines: List<LogLine> ->
                         _uiState.update { it.copy(logs = lines, logsLoaded = true, logsError = null) }
                     }
                 }
@@ -279,12 +327,13 @@ class OperatorViewModel : ViewModel() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            Log.w(TAG, "Log stream failed", error)
-            _uiState.update { it.copy(logsLoaded = true, logsError = "Log connection unavailable") }
-            awaitCancellation()
-        } finally {
-            _uiState.update { it.copy(logs = emptyList(), logsLoaded = false, logsError = null) }
+            onLogsFailure(error)
         }
+    }
+
+    private fun onLogsFailure(error: Throwable) {
+        Log.w(TAG, "Log stream failed", error)
+        _uiState.update { it.copy(logsLoaded = true, logsError = "Log connection unavailable") }
     }
 
     /** Send [action] after rechecking the gate with the newest state. */
@@ -297,6 +346,82 @@ class OperatorViewModel : ViewModel() {
         submit(OperatorAction.DevRunStart, sensors = null, fast = null, run = program)
     }
 
+    internal fun startFrontRangeSweep() {
+        if (!_developerUnlocked.value || _frontRangeSweep.value.active) return
+        val uid = FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        val blocked = _uiState.value.sweepBlocked(now())
+        if (blocked != null) {
+            _frontRangeSweep.value = FrontRangeSweepUiState(message = blocked)
+            return
+        }
+        val id = UUID.randomUUID().toString().take(8)
+        _frontRangeSweep.value = FrontRangeSweepUiState(active = true)
+        frontRangeSweepJob = viewModelScope.launch {
+            var message: String? = null
+            try {
+                when (OperatorDb.writeFrontRangeSweepLease(deviceId, id, uid, SweepLeaseUpdate.Start)) {
+                    SweepLeaseResult.Held -> message = monitorFrontRangeSweep(id, uid)
+                    SweepLeaseResult.Occupied -> message = "Another phone holds the sweep. Try again when it ends."
+                    SweepLeaseResult.Denied -> message = "Sweep access was denied. Check operator access and the Firebase rules."
+                    SweepLeaseResult.Unconfirmed -> message = "The cloud did not confirm the sweep request."
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Front-range sweep stream ended", error)
+                message = "Cannot read sweep data. Check the cloud connection and Firebase rules."
+            } finally {
+                try {
+                    withContext(NonCancellable) {
+                        OperatorDb.writeFrontRangeSweepLease(deviceId, id, uid, SweepLeaseUpdate.Release)
+                    }
+                } catch (error: Exception) {
+                    Log.w(TAG, "Front-range sweep release could not be confirmed", error)
+                } finally {
+                    _frontRangeSweep.value = FrontRangeSweepUiState(message = message)
+                }
+            }
+        }
+    }
+
+    private suspend fun monitorFrontRangeSweep(id: String, uid: String): String = coroutineScope {
+        val startedAt = SystemClock.elapsedRealtime()
+        val listener = launch(GarbyDispatchers.background) {
+            OperatorDb.frontRangeSweepFrames(deviceId).collect { frame ->
+                if (frame?.sessionId == id && frame.isFresh(now())) {
+                    _frontRangeSweep.update { current ->
+                        if (frame.atMs >= (current.frame?.atMs ?: 0L)) current.copy(frame = frame) else current
+                    }
+                }
+            }
+        }
+        try {
+            var ended: String? = null
+            while (ended == null) {
+                delay(1_000L)
+                val time = now()
+                val frame = _frontRangeSweep.value.frame
+                ended = when {
+                    !_developerUnlocked.value || FirebaseAuth.getInstance().currentUser?.uid != uid ->
+                        "Sweep ended. Reopen Developer to start it again."
+                    frame == null && SystemClock.elapsedRealtime() - startedAt >= 7_000L ->
+                        "No sweep readings arrived. Check the Pi and MCU versions and the VL53L1X connection."
+                    frame != null && time - frame.atMs >= 4_000L -> "The sweep stopped sending readings."
+                    else -> _uiState.value.sweepBlocked(time)
+                }
+                if (ended == null && OperatorDb.writeFrontRangeSweepLease(deviceId, id, uid, SweepLeaseUpdate.Renew) !=
+                    SweepLeaseResult.Held) ended = "The sweep lease ended. Start again to resume."
+            }
+            ended
+        } finally {
+            listener.cancel()
+        }
+    }
+
+    internal fun stopFrontRangeSweep() {
+        frontRangeSweepJob?.cancel()
+    }
+
     fun beginNudgeHold(action: OperatorAction, fast: Boolean) {
         val state = _uiState.value
         if (!action.isNudge || !_developerUnlocked.value || state.heldNudge != null ||
@@ -304,6 +429,7 @@ class OperatorViewModel : ViewModel() {
         val uid = FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
         if (operatorBlockReason(action, state.status, now(), NetworkConnectivityManager.isNetworkConnected(),
                 busy = state.sending != null, cloudConnected = state.cloudConnected) != null) return
+        stopFrontRangeSweep()
         val lease = PhoneNudgeLease(UUID.randomUUID().toString().replace("-", ""), uid, action, fast, now())
         _uiState.update { it.copy(heldNudge = action, notice = null) }
         nudgeJob = viewModelScope.launch {
@@ -352,7 +478,10 @@ class OperatorViewModel : ViewModel() {
         if (action == OperatorAction.DevRunStart && run == null) return  // only with its list
         // A stop never waits for the request still being written: it may overtake it.
         val preempts = action == OperatorAction.Estop || action.stopsDeveloperMotion
-        if (preempts) endNudgeHold()
+        if (preempts) {
+            endNudgeHold()
+            stopFrontRangeSweep()
+        }
         if (sendJob?.isActive == true && !preempts) return
         val state = _uiState.value
         val blocked = if (state.heldNudge != null && !preempts) {
@@ -364,9 +493,10 @@ class OperatorViewModel : ViewModel() {
         ) ?: runStartLimitsBlock(run, state.status)
         val uid = FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() }
         if (blocked != null || uid == null) {
-            _uiState.update { it.copy(notice = blocked ?: "Your session ended. Connect again.") }
+            _uiState.update { it.copy(notice = blocked ?: "The login ended. Press Start Garby again.") }
             return
         }
+        stopFrontRangeSweep()
         _uiState.update { it.copy(sending = action, notice = null) }
         sendJob = viewModelScope.launch(GarbyDispatchers.background) {
             try {
@@ -400,6 +530,7 @@ class OperatorViewModel : ViewModel() {
 
     fun lockDeveloper() {
         endNudgeHold()
+        stopFrontRangeSweep()
         _developerUnlocked.value = false
     }
 

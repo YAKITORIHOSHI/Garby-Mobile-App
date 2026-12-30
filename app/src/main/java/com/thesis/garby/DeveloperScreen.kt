@@ -32,25 +32,31 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Route
@@ -64,12 +70,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -82,6 +89,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,29 +107,34 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.thesis.garby.performance.LocalPerformanceProfile
 import com.thesis.garby.realtime.DeveloperRun
+import com.thesis.garby.realtime.DeviceViewModel
+import com.thesis.garby.realtime.FrontRangeState
+import com.thesis.garby.realtime.GarbyRealtimeDb
 import com.thesis.garby.realtime.OperatorAction
-import com.thesis.garby.realtime.RobotLocation
 import com.thesis.garby.realtime.OperatorStatus
+import com.thesis.garby.realtime.RobotLocation
 import com.thesis.garby.realtime.RunDraftCheck
 import com.thesis.garby.realtime.RunDraftRow
 import com.thesis.garby.realtime.RunLimits
 import com.thesis.garby.realtime.RunPlace
 import com.thesis.garby.realtime.RunProgram
 import com.thesis.garby.realtime.RunStep
+import com.thesis.garby.realtime.SensorKey
 import com.thesis.garby.realtime.checkRunDraft
 import com.thesis.garby.realtime.decodeRunDraft
 import com.thesis.garby.realtime.encodeRunDraft
@@ -141,26 +154,25 @@ import com.thesis.garby.ui.glass.GlassShapes
 import com.thesis.garby.ui.glass.GlassTier
 import com.thesis.garby.ui.glass.GlassTopBar
 import com.thesis.garby.ui.glass.IconOrb
+import com.thesis.garby.ui.glass.RevealWhenLoaded
+import com.thesis.garby.ui.glass.SkeletonCard
 import com.thesis.garby.ui.glass.glassInsetFill
 import com.thesis.garby.ui.glass.glassSelectionFill
 import com.thesis.garby.ui.glass.glassSurface
 import com.thesis.garby.ui.glass.glassTab
 import com.thesis.garby.ui.glass.glassTabRail
-import com.thesis.garby.ui.glass.RevealWhenLoaded
-import com.thesis.garby.ui.glass.SkeletonCard
 import com.thesis.garby.ui.glass.widthCap
-import com.thesis.garby.ui.GarbyGuideSheet
+import com.thesis.garby.ui.hasFreshBinNoEcho
+import com.thesis.garby.ui.isAtBinFillThreshold
 import com.thesis.garby.ui.theme.GarbyColors
 import com.thesis.garby.ui.theme.GarbyTheme
 
-/**
- * Three sections for robot controls: Standard Operational Controls, Developer Bench Tests, and
- * Danger (owner, 2026-11-18): shutting down or restarting GARBY's computers.
- */
-private enum class ControlsSection(val label: String, val accent: Color, val icon: ImageVector) {
-    Control("Controls", GarbyColors.EmberGlow, Icons.Rounded.Tune),
-    Developer("Developer", GarbyColors.Rose, Icons.Rounded.Build),
-    Danger("Danger", GarbyColors.Caution, Icons.Rounded.Warning)
+/** The Developer tab's pages (owner, 2026-12-24): everything technical in one place, behind its password. */
+private enum class DevSection(val label: String, val accent: Color, val icon: ImageVector) {
+    Live("Live", GarbyColors.EmberGlow, Icons.Rounded.Sensors),
+    Tests("Tests", GarbyColors.Rose, Icons.Rounded.Build),
+    Logs("Logs", GarbyColors.Info, Icons.Rounded.Description),
+    Power("Power", GarbyColors.Caution, Icons.Rounded.PowerSettingsNew)
 }
 
 /** Opaque text and substantial glass fills keep controls legible over either backdrop glow. */
@@ -177,13 +189,13 @@ private object ControlGlass {
     val Stop = GarbyColors.Crimson
 }
 
-private val LocalControlsSection = staticCompositionLocalOf { ControlsSection.Control }
+private val LocalDevSection = staticCompositionLocalOf { DevSection.Live }
 
 /** What the operator is asked before an action that lets the robot move or restarts it. */
 private data class Confirmation(val title: String, val body: String, val confirm: String)
 
 /** The developer sensor selection, as the Pi's Developer window names it. */
-private val SENSOR_GATES = listOf(1 to "LiDAR", 2 to "Gyro (MPU)", 4 to "Sonar")
+private val SENSOR_GATES = listOf(1 to "LiDAR", 2 to "Gyro (MPU)", 4 to "ToF + servo")
 
 /**
  * The question before an action that moves GARBY, restarts it or weakens a check: the same
@@ -227,23 +239,23 @@ private fun confirmationFor(
         OperatorAction.PiReboot -> Confirmation(
             "Reboot the Raspberry Pi?",
             "Runs sudo systemctl reboot on GARBY's Pi. The robot software stops and this app loses " +
-                "GARBY for about a minute. The emergency stop stays latched; afterwards release it and " +
-                "start again. The motor controllers and the bin sensor board keep running; Restart Pi " +
+                "GARBY for about a minute. An emergency stop that is on stays on: release it " +
+                "afterwards. The motor controllers and the bin sensor board keep running; Restart Pi " +
                 "and controllers restarts them too.\n\n${comesBack(status)}",
             "Reboot"
         )
         OperatorAction.PiShutdown -> Confirmation(
             "Shut down the Raspberry Pi?",
             "Runs sudo systemctl poweroff on GARBY's Pi. The robot software stops and this app loses " +
-                "GARBY until the Pi is switched on again: switch the robot's power off and on. The " +
-                "emergency stop stays latched.\n\nWait about 20 seconds before switching the power " +
+                "GARBY until the Pi is switched on again: switch the robot's power off and on. An " +
+                "emergency stop that is on stays on.\n\nWait about 20 seconds before switching the power " +
                 "off. The motor controllers and the bin sensor board stay powered until then.",
             "Shut down"
         )
         OperatorAction.SonarOff -> Confirmation(
-            "Disable the obstacle sonar?",
-            "The low front sonar is the only sensor that sees chair legs, boxes and feet. With it off, " +
-                "GARBY relies on the LiDAR at chest height. The servo stays at its default view.",
+            "Disable ToF + servo checks?",
+            "The low front sensor detects chair legs, boxes and feet. With this check disabled, " +
+                "GARBY uses the chest-height LiDAR for obstacle checks. The servo stays centred.",
             "Disable"
         )
         OperatorAction.FrontReadOnlyOn, OperatorAction.BackReadOnlyOn -> Confirmation(
@@ -294,8 +306,8 @@ private fun confirmationFor(
                 program.steps.mapIndexed { index, step -> "${index + 1}. ${step.name} ${step.steps} steps" }
                     .joinToString("\n") +
                     "\n\nMax speed ${program.speed} steps/s, acceleration ${program.accel} steps/s².\n\n" +
-                    "No LiDAR, sonar or gyro checks: GARBY drives exactly these steps. Keep its way " +
-                    "clear. EMERGENCY STOP stops it at once.",
+                    "No LiDAR, ToF or gyro checks: GARBY drives exactly these steps. Keep its way " +
+                    "clear. The red STOP stops it at once.",
                 "Start run"
             )
         }
@@ -334,7 +346,7 @@ private fun benchTestConfirmation(action: OperatorAction, sensorMask: Int): Conf
         "Start this test?",
         "${action.label}\n\n${floor}Obeys: ${obeys.ifEmpty { "nothing" }}\n" +
             "Ignores: ${ignores.ifEmpty { "nothing" }}\n\nGARBY will move briefly. Keep hands clear of " +
-            "the wheels. EMERGENCY STOP still works.",
+            "the wheels. The red STOP still works.",
         "Start test"
     )
 }
@@ -348,44 +360,85 @@ private fun runConfirmation(action: OperatorAction, status: OperatorStatus?): Co
         (if (continuing) "Finish the RunStart list from where it stopped" else
             "Drive the RunStart list back to where it started") + "$where." +
             (if (status?.emergencyStopped == true) "\n\nThis releases the emergency stop." else "") +
-            "\n\nNo LiDAR, sonar or gyro checks: GARBY drives exactly these steps, so keep its way " +
-            "clear. EMERGENCY STOP stops it at once.",
+            "\n\nNo LiDAR, ToF or gyro checks: GARBY drives exactly these steps, so keep its way " +
+            "clear. The red STOP stops it at once.",
         if (continuing) "Continue" else "Reverse"
     )
 }
 
 /**
- * The Controls screen divided into three sections:
- * - Controls: Operation, stop recovery, obstacle sensing (front/side/rear/sonar), system details.
- * - Developer: sensor gates, bench tests, remote nudges and the RunStart list saved on the robot.
- * - Danger: reboot or shut down the Raspberry Pi, restart the Pi and both controllers.
+ * The supervisor's page: live values and sensor switches, tests, the Pi's log and its power. What a
+ * janitor needs is on the other tabs.
  */
 @Composable
-fun ControlsScreen(viewModel: OperatorViewModel) {
+fun DeveloperScreen(viewModel: OperatorViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val developerUnlocked by viewModel.developerUnlocked.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.endNudgeHold() }
-    ControlsContent(state, viewModel::send, viewModel::clearNotice, onStartRun = viewModel::startRun,
-        developerUnlocked = developerUnlocked, onUnlockDeveloper = viewModel::unlockDeveloper,
-        onLockDeveloper = viewModel::lockDeveloper, onHoldNudge = viewModel::beginNudgeHold,
-        onReleaseNudge = viewModel::endNudgeHold)
+    val unlocked by viewModel.developerUnlocked.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        viewModel.endNudgeHold()
+        viewModel.stopFrontRangeSweep()
+    }
+    DeveloperContent(state, viewModel::send, viewModel::clearNotice, onStartRun = viewModel::startRun,
+        unlocked = unlocked, onUnlock = viewModel::unlockDeveloper, onLock = viewModel::lockDeveloper,
+        onHoldNudge = viewModel::beginNudgeHold, onReleaseNudge = viewModel::endNudgeHold,
+        readings = { LiveReadings() },
+        sweepCard = {
+            val sweep by viewModel.frontRangeSweep.collectAsStateWithLifecycle()
+            DisposableEffect(viewModel) { onDispose { viewModel.stopFrontRangeSweep() } }
+            ControlGroup("ToF sweep, standing still", Icons.Rounded.Radar) {
+                // Sweep frames can arrive between updates of this page's clock.
+                val nowMs = GarbyRealtimeDb.serverNowMs()
+                FrontRangeSweepPanel(sweep, nowMs, state.sweepBlocked(nowMs),
+                    viewModel::startFrontRangeSweep, viewModel::stopFrontRangeSweep)
+            }
+        },
+        logs = { modifier -> LogsPanel(viewModel, modifier) })
+}
+
+/** The bin sensors' and connections' own numbers, read only while they are on screen. */
+@Composable
+private fun LiveReadings(deviceViewModel: DeviceViewModel = viewModel()) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, deviceViewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            deviceViewModel.observeWhileVisible()
+        }
+    }
+    val state by deviceViewModel.uiState.collectAsStateWithLifecycle()
+    val cards = listOf<@Composable () -> Unit>(
+        { WeightCard(state.weight, state.nowMs) },
+        { BinDistanceCard(state.level, state.nowMs, state.hasFreshBinNoEcho(), state.isAtBinFillThreshold()) },
+        { GasCard(SensorKey.Mq135, state.mq135, state.nowMs) },
+        { GasCard(SensorKey.Mq137, state.mq137, state.nowMs) },
+        { GasCard(SensorKey.Mq4, state.mq4, state.nowMs) }
+    ) + healthTiles(state).map { tile -> { HealthTile(tile) } }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        cards.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { card -> Box(Modifier.weight(1f)) { card() } }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
 }
 
 @Composable
-private fun ControlsContent(
+private fun DeveloperContent(
     state: OperatorUiState,
     onSend: (OperatorAction, Int?, Boolean?) -> Unit,
     onDismissNotice: () -> Unit,
-    initialSection: ControlsSection = ControlsSection.Control,
+    initialSection: DevSection = DevSection.Live,
     onStartRun: (RunProgram) -> Unit = {},
-    developerUnlocked: Boolean = true,
-    onUnlockDeveloper: (String) -> Boolean = { false },
-    onLockDeveloper: () -> Unit = {},
+    unlocked: Boolean = true,
+    onUnlock: (String) -> Boolean = { false },
+    onLock: () -> Unit = {},
     onHoldNudge: (OperatorAction, Boolean) -> Unit = { _, _ -> },
-    onReleaseNudge: (OperatorAction?) -> Unit = {}
+    onReleaseNudge: (OperatorAction?) -> Unit = {},
+    readings: @Composable () -> Unit = {},
+    sweepCard: @Composable () -> Unit = {},
+    logs: @Composable (Modifier) -> Unit = {}
 ) {
     var section by rememberSaveable { mutableStateOf(initialSection) }
-    var showGuide by rememberSaveable { mutableStateOf(false) }
     var confirming by rememberSaveable { mutableStateOf<OperatorAction?>(null) }
     var gateLidar by rememberSaveable { mutableStateOf(true) }
     var gateMpu by rememberSaveable { mutableStateOf(true) }
@@ -405,6 +458,7 @@ private fun ControlsContent(
     val status = state.status
     val fresh = status.isFresh(state.nowMs)
     val (subtitle, subtitleColor) = when {
+        !unlocked -> "For the supervisor" to ControlGlass.Muted
         !state.online -> "This phone is offline" to GarbyColors.Warning
         !state.statusLoaded -> "Connecting" to ControlGlass.Muted
         !state.cloudConnected -> "Cloud link unavailable" to ControlGlass.Attention
@@ -425,40 +479,46 @@ private fun ControlsContent(
         else if (action != OperatorAction.DevRunStart) send(action)
     }
 
-    CompositionLocalProvider(LocalControlsSection provides section) {
-        ControlsGlassFrame(
-            section = section, subtitle = subtitle, subtitleColor = subtitleColor,
-            onGuide = { onReleaseNudge(null); showGuide = true }
-        ) { padding ->
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    // Scroll beneath the floating header/dock; their clearance
-                    // belongs to the content rather than the viewport bounds.
-                    .padding(padding)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ControlsSectionPicker(section) {
-                    if (it != section) onReleaseNudge(null)
-                    section = it
+    fun choose(next: DevSection) {
+        if (next != section) onReleaseNudge(null)
+        section = next
+    }
+
+    CompositionLocalProvider(LocalDevSection provides section) {
+        DeveloperFrame(section, subtitle, subtitleColor) { padding ->
+            if (!unlocked) {
+                PageColumn(padding) { DeveloperLockPanel(onUnlock) }
+                return@DeveloperFrame
+            }
+            if (section == DevSection.Logs) {
+                // The log scrolls inside its own glass, so this page does not scroll itself.
+                Column(
+                    Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    DevSectionPicker(section, ::choose)
+                    logs(Modifier.weight(1f))
                 }
-                SectionIntro(section)
+                return@DeveloperFrame
+            }
+            PageColumn(padding) {
+                DevSectionPicker(section, ::choose)
 
                 RevealWhenLoaded(
                     loaded = state.statusLoaded,
                     modifier = Modifier.widthCap().fillMaxWidth(),
                     skeleton = {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Full width, as the cards that replace them (2026-12-04: cards narrowed
+                        // to their words as they loaded and as the words changed).
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SkeletonCard("Loading GARBY's state", lines = 3)
-                            SkeletonCard("Loading stop controls", lines = 2)
-                            SkeletonCard("Loading sensor controls", lines = 3)
+                            SkeletonCard("Loading the last request", lines = 2)
+                            SkeletonCard("Loading the controls", lines = 3)
                         }
                     }
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Always here and always three lines tall (owner, 2026-11-20: the page moved
                         // whenever a button was pressed, as this card appeared above the buttons).
                         val outcome = state.notice ?: operatorOutcomeText(state.command, state.nowMs)
@@ -476,19 +536,26 @@ private fun ControlsContent(
                             )
                         }
 
-                        if (section == ControlsSection.Danger) {
-                            // Danger (owner, 2026-11-18): the Pi's power and the coordinated restart.
-                            DangerStatusPanel(status, fresh)
+                        if (section == DevSection.Power) {
+                            PowerStatusPanel(status, fresh)
+
+                            ControlGroup("After the red STOP", Icons.Rounded.PanTool) {
+                                ActionStack(listOf(OperatorAction.Continue, OperatorAction.Reverse, OperatorAction.Release)
+                                    .map { listOf(it) }, state, ::request, primary = OperatorAction.Continue)
+                                Hint("Continue finishes the interrupted trip. Reverse to start drives back to " +
+                                    "where it began. Release stop ends it and leaves GARBY waiting.")
+                            }
 
                             // Available: amber for a restart, red for shutting down (owner, 2026-11-20:
                             // "the Danger Buttons were not noticeable when available").
                             ControlGroup("Raspberry Pi", Icons.Rounded.PowerSettingsNew) {
                                 ActionStack(listOf(listOf(OperatorAction.PiReboot), listOf(OperatorAction.PiShutdown)),
                                     state, ::request, primary = OperatorAction.PiReboot)
-                                Hint("Both run sudo systemctl on GARBY's Pi and ask first. They need the emergency " +
-                                    "stop on, confirmed by the controllers while they are connected; without a " +
-                                    "controller link the Pi turns the stop on itself. It stays on afterwards. The " +
-                                    "motor controllers and the bin sensor board are not restarted.")
+                                Hint("Both run sudo systemctl on GARBY's Pi and ask first. They work while GARBY " +
+                                    "is parked. Anywhere else they need the emergency stop on, confirmed by the " +
+                                    "controllers; without a controller link the Pi turns the stop on itself. It " +
+                                    "stays on afterwards. The motor controllers and the bin sensor board are not " +
+                                    "restarted.")
                             }
 
                             ControlGroup("Pi and controllers", Icons.Rounded.Sync) {
@@ -496,28 +563,23 @@ private fun ControlsContent(
                                 Hint("Restarts the BLE bridge and the motor controller, then reboots the Pi. Needs " +
                                     "the emergency stop on, confirmed by the controllers.")
                             }
-                        } else if (section == ControlsSection.Control) {
-                            // Operational Controls Section
+                        } else if (section == DevSection.Live) {
                             StatePanel(status, fresh, state.nowMs)
 
-                            ControlGroup("After the red STOP") {
-                                ActionStack(listOf(OperatorAction.Continue, OperatorAction.Reverse, OperatorAction.Release)
-                                    .map { listOf(it) }, state, ::request, primary = OperatorAction.Continue)
-                                Hint("Continue finishes the interrupted trip. Reverse to start drives back to " +
-                                    "where it began. Release stop ends it and leaves GARBY waiting. The red " +
-                                    "STOP is at the bottom of every screen.")
-                            }
-
-                            ControlGroup("Sensors · for the supervisor") {
+                            ControlGroup("Sensors that may stop GARBY", Icons.Rounded.Tune) {
                                 val sonar = status?.ultrasonicEnabled.takeIf { fresh }
                                 val front = status?.frontReadOnly?.not().takeIf { fresh }
                                 val side = status?.sideReadOnly?.not().takeIf { fresh }
                                 val rear = status?.backReadOnly?.not().takeIf { fresh }
                                 ToggleRow(
-                                    title = "Obstacle sonar",
+                                    title = "ToF + servo checks",
                                     value = sonar,
-                                    onText = "Enabled (controller confirmed)",
-                                    offText = "Disabled; servo at its default view (confirmed)",
+                                    onText = when (status?.frontRangeState.takeIf { fresh }) {
+                                        FrontRangeState.Ready -> "VL53L1X ready"
+                                        FrontRangeState.Fault -> "VL53L1X unavailable"
+                                        else -> "Enabled (controller confirmed)"
+                                    },
+                                    offText = "Disabled · servo centred",
                                     turnOn = OperatorAction.SonarOn, turnOff = OperatorAction.SonarOff,
                                     state = state, onRequest = ::request, showReason = false
                                 )
@@ -557,19 +619,26 @@ private fun ControlsContent(
                                     "Missing or stale scans still stop it. $READ_ONLY_ROUTE_NOTE")
                             }
 
-                            ControlGroup("System") {
-                                Hint("Rebooting or shutting down GARBY is on the Danger tab.")
-                                Hint("Go to the Collection area and Return to Base are on Home.")
-                                if (fresh && status != null && status.software.isNotBlank()) {
-                                    Hint("Robot software ${status.software}, running ${status.launcherMode}.")
+                            sweepCard()
+
+                            readings()
+
+                            ControlGroup("This phone", Icons.Rounded.Lock) {
+                                Hint("The Developer tab stays open until the app is closed. Lock it when you are done.")
+                                if (state.uid.isNotBlank()) {
+                                    Hint("This phone's ID, needed to set up a phone for GARBY: ${state.uid}")
                                 }
+                                ControlButton(
+                                    text = "Lock the Developer tab",
+                                    onClick = onLock,
+                                    style = GlassButtonStyle.Secondary,
+                                    icon = Icons.Rounded.Lock,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                        } else if (!developerUnlocked) {
-                            // The Developer password (owner, 2026-11-20; DeveloperLock).
-                            DeveloperLockPanel(onUnlockDeveloper)
                         } else {
-                            // Developer: the Pi's Developer window (bench tests, remote control,
-                            // RunStart), behind the same Developer readiness it uses.
+                            // The Pi's Developer window: bench tests, remote control and RunStart, behind
+                            // the same readiness it uses.
                             val developerPending = fresh && status?.developerPending == true
                             DeveloperStatusPanel(status, fresh)
 
@@ -620,12 +689,12 @@ private fun ControlsContent(
                                     SensorGateRow(Icons.Rounded.Explore, "Gyro (MPU)", "Holds the heading. Turn tests need it.",
                                         gateMpu, enabled = !developerPending) { gateMpu = !gateMpu }
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                                    SensorGateRow(Icons.Rounded.Sensors, "Sonar", "Stops GARBY when something is in front.",
+                                    SensorGateRow(Icons.Rounded.Sensors, "ToF + servo", "The VL53L1X on its servo checks for low obstacles ahead.",
                                         gateSonar, enabled = !developerPending) { gateSonar = !gateSonar }
                                 }
                             }
 
-                            ControlGroup("2. Bench tests (90°: 30 s; others: 8 s)") {
+                            ControlGroup("2. Bench tests") {
                                 val turnBlock = if (gateMpu) null else "Turns need the gyro (MPU) ticked."
                                 listOf(
                                     OperatorAction.DevTestF to OperatorAction.DevTestB,
@@ -642,7 +711,7 @@ private fun ControlsContent(
                                 val testBlock = blockReason(OperatorAction.DevTestF, state.copy(sending = null))
                                 ReasonSlot(testBlock?.let { "Not available: $it" })
                                 Hint(turnBlock ?: "Turns: GARBY must be on the floor, wheels down. The MPU " +
-                                    "measures the robot turning.")
+                                    "measures the robot turning. A 90° turn may take 30 s, the other tests 8 s.")
                                 ActionRow(OperatorAction.DevCancel, state, ::request, primary = false)
                             }
 
@@ -656,10 +725,10 @@ private fun ControlsContent(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    SensorGateChip("Normal · 30 cm/s", !fastSpeed, choice = true, enabled = held == null) {
+                                    SpeedChip("Normal · 30 cm/s", !fastSpeed, enabled = held == null) {
                                         fastSpeed = false
                                     }
-                                    SensorGateChip("Fast · 60 cm/s", fastSpeed, choice = true, enabled = held == null) {
+                                    SpeedChip("Fast · 60 cm/s", fastSpeed, enabled = held == null) {
                                         fastSpeed = true
                                     }
                                 }
@@ -788,32 +857,16 @@ private fun ControlsContent(
                                 ActionRow(OperatorAction.DevRunStart, state, ::request, primary = true,
                                     text = RUN_LABELS.getValue(OperatorAction.DevRunStart),
                                     extraBlock = (runCheck as? RunDraftCheck.Problem)?.reason ?: runLimitsBlock)
-                                Hint("No LiDAR, sonar or gyro checks: GARBY drives exactly these steps, so keep its " +
-                                    "way clear. EMERGENCY STOP stops it at once; then Continue run finishes the list " +
+                                Hint("No LiDAR, ToF or gyro checks: GARBY drives exactly these steps, so keep its " +
+                                    "way clear. The red STOP stops it at once; then Continue run finishes the list " +
                                     "or Reverse to start takes it back. Stop test also stops a moving list, which " +
                                     "keeps its place. Turns spin in place; Bump calibrate goes forward in 100-step bumps.")
-                            }
-
-                            ControlGroup("Developer access", Icons.Rounded.Lock) {
-                                Hint("The developer tools stay open until the app is closed. Lock them when you are done.")
-                                if (state.uid.isNotBlank()) {
-                                    Hint("This phone's ID, needed to set up a phone for GARBY: ${state.uid}")
-                                }
-                                ControlButton(
-                                    text = "Lock developer tools",
-                                    onClick = onLockDeveloper,
-                                    style = GlassButtonStyle.Secondary,
-                                    icon = Icons.Rounded.Lock,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
                             }
                         }
                     }
                 }
             }
         }
-
-        if (showGuide) GarbyGuideSheet(onClose = { showGuide = false })
 
         confirming?.let { action ->
             val text = confirmationFor(action, sensorMask, status, runProgram)
@@ -914,47 +967,28 @@ private fun SensorGateRow(
 }
 
 @Composable
-private fun SensorGateChip(
-    label: String,
-    checked: Boolean,
-    choice: Boolean = false,
-    enabled: Boolean = true,
-    onToggle: () -> Unit
-) {
-    val accent = LocalControlsSection.current.accent
-    val color = if (choice) accent else if (checked) ControlGlass.Enabled else ControlGlass.Attention
-    val shape = RoundedCornerShape(16.dp)
-    val fill = remember(checked) { if (checked) glassSelectionFill() else glassInsetFill() }
-    val ink = if (enabled) color else ControlGlass.DisabledText
-    val selection = if (choice) Modifier.selectable(
-        selected = checked, enabled = enabled, role = Role.RadioButton, onClick = onToggle
-    ) else Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox,
-        onValueChange = { onToggle() })
+private fun SpeedChip(label: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
+    val color = LocalDevSection.current.accent
+    val fill = remember(selected) { if (selected) glassSelectionFill() else glassInsetFill() }
     Row(
         modifier = Modifier
             .heightIn(min = 50.dp)
-            .glassSurface(shape, GlassTier.Clear, accent = color, fill = fill, enabled = enabled,
-                rim = if (enabled) remember(color, checked) {
-                    SolidColor(color.copy(alpha = if (checked) 0.80f else 0.58f))
+            .glassSurface(RoundedCornerShape(16.dp), GlassTier.Clear, accent = color, fill = fill, enabled = enabled,
+                rim = if (enabled) remember(color, selected) {
+                    SolidColor(color.copy(alpha = if (selected) 0.80f else 0.58f))
                 } else null)
-            .then(selection)
-            .semantics { stateDescription = if (choice) {
-                if (checked) "Selected" else "Not selected"
-            } else if (checked) "Sensor check on" else "Sensor check off" }
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
-            if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
-            contentDescription = null, tint = ink, modifier = Modifier.size(18.dp)
+            if (selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
+            contentDescription = null, tint = if (enabled) color else ControlGlass.DisabledText,
+            modifier = Modifier.size(18.dp)
         )
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold, color = if (enabled) ControlGlass.Text else ControlGlass.DisabledText)
-        if (!choice) {
-            Text(if (checked) "ON" else "OFF", style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold, color = ink)
-        }
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+            color = if (enabled) ControlGlass.Text else ControlGlass.DisabledText)
     }
 }
 
@@ -998,15 +1032,15 @@ private fun DeveloperStatusPanel(status: OperatorStatus?, fresh: Boolean) {
                 Hint("GARBY's robot software predates phone developer status (PHONEDEV-20261118): " +
                     "reasons, results and RunStart are missing until it is updated.")
             }
-            Hint("Developer tests leave out the route rules for bench checks. EMERGENCY STOP, under " +
-                "every screen, stops any test at once.")
+            Hint("Developer tests leave out the route rules for bench checks. The red STOP, on " +
+                "every page, stops any test at once.")
         }
     }
 }
 
-/** What the Danger tab's actions depend on: the stop, the controller link and startup at boot. */
+/** What the power actions depend on: the stop, the controller link and startup at boot. */
 @Composable
-private fun DangerStatusPanel(status: OperatorStatus?, fresh: Boolean) {
+private fun PowerStatusPanel(status: OperatorStatus?, fresh: Boolean) {
     ControlPanel {
         ControlPanelHeading("Before you press", Icons.Rounded.Warning)
         Spacer(Modifier.height(8.dp))
@@ -1017,7 +1051,8 @@ private fun DangerStatusPanel(status: OperatorStatus?, fresh: Boolean) {
         } else {
             val stop = when (status.emergencyStopped) {
                 true -> "On (confirmed)" to GarbyColors.Danger
-                false -> "Off: press EMERGENCY STOP first" to GarbyColors.Warning
+                false -> if (status.canPowerPi == true) "Off, GARBY is parked" to ControlGlass.Text
+                    else "Off: press the red STOP first" to GarbyColors.Warning
                 null -> if (status.connected) "Waiting for confirmation" to GarbyColors.Warning
                     else "Unknown (no controller link)" to ControlGlass.Secondary
             }
@@ -1036,7 +1071,7 @@ private fun DangerStatusPanel(status: OperatorStatus?, fresh: Boolean) {
             if (status.message.isNotBlank()) InfoLine("Pi says", status.message, ControlGlass.Muted)
             if (status.canPowerPi == null) {
                 Spacer(Modifier.height(4.dp))
-                Hint("GARBY's robot software predates the Danger tab (DANGER-20261118): Reboot and Shut down " +
+                Hint("GARBY's robot software is older than DANGER-20261118: Reboot and Shut down " +
                     "Raspberry Pi stay unavailable until it is updated.")
             }
         }
@@ -1058,7 +1093,7 @@ private fun RunStartSummary(run: DeveloperRun?, stopped: Boolean, fresh: Boolean
         !run.known -> "Waiting for the robot to report its saved list…" to ControlGlass.Muted
         run.running -> "▶ " + (if (run.mode == "U") "Reversing" else "Running") +
             (run.runningStep?.let { ": step ${it + 1} of $total" } ?: "…") +
-            ". EMERGENCY STOP stops it at once." to GarbyColors.Warning
+            ". The red STOP stops it at once." to GarbyColors.Warning
         run.waitingRelease -> "▶ " + run.message.ifBlank { "Releasing the emergency stop first…" } to
             GarbyColors.Warning
         !run.hasSaved -> "No saved list." to ControlGlass.Muted
@@ -1158,6 +1193,9 @@ private fun StatePanel(status: OperatorStatus?, fresh: Boolean, nowMs: Long) {
         InfoLine("Zones", live?.zones?.replace(",", ", ")?.ifBlank { null } ?: if (live != null) "None" else "—",
             ControlGlass.Secondary, lines = 2)
         InfoLine("Controllers", live?.message?.ifBlank { null } ?: "—", ControlGlass.Muted, lines = 2)
+        InfoLine("Pi software", live?.software?.ifBlank { null }
+            ?.let { "$it (${live.launcherMode.ifBlank { "running" }})" } ?: "—", ControlGlass.Secondary, lines = 2)
+        InfoLine("Firmware", live?.boards?.ifBlank { null } ?: "—", ControlGlass.Secondary, lines = 2)
     }
 }
 
@@ -1177,7 +1215,7 @@ private fun ControlGroup(title: String, icon: ImageVector? = null, content: @Com
         ControlPanelHeading(title, icon ?: when {
             title.contains("sens", ignoreCase = true) -> Icons.Rounded.Sensors
             title.startsWith("System") -> Icons.Rounded.Refresh
-            else -> LocalControlsSection.current.icon
+            else -> LocalDevSection.current.icon
         })
         Spacer(Modifier.height(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
@@ -1425,7 +1463,7 @@ private fun NumberField(
     maxDigits: Int,
     last: Boolean = false
 ) {
-    val accent = LocalControlsSection.current.accent
+    val accent = LocalDevSection.current.accent
     ControlFieldSurface(modifier, enabled) {
         OutlinedTextField(
             value = value,
@@ -1498,32 +1536,41 @@ private fun controlFieldColors(accent: Color) = OutlinedTextFieldDefaults.colors
  */
 @Composable
 private fun DeveloperLockPanel(onUnlock: (String) -> Boolean) {
-    var typed by rememberSaveable { mutableStateOf("") }
+    val password = rememberTextFieldState()
     var visible by rememberSaveable { mutableStateOf(false) }
     var wrong by rememberSaveable { mutableStateOf(false) }
-    val accent = LocalControlsSection.current.accent
+    val accent = LocalDevSection.current.accent
+    LaunchedEffect(password) {
+        snapshotFlow { password.text.isNotEmpty() }.collect { hasText ->
+            if (hasText) wrong = false
+        }
+    }
     fun tryUnlock() {
+        val typed = password.text.toString()
         if (typed.isBlank()) return
         wrong = !onUnlock(typed)
-        typed = ""
+        password.clearText()
+        password.undoState.clearHistory()
         visible = false
     }
-    ControlGroup("Developer tools are locked", Icons.Rounded.Lock) {
-        Text("Enter the developer password to open the bench tests, the route tests and Where GARBY is.",
+    ControlGroup("This page is for the supervisor", Icons.Rounded.Lock) {
+        Text("Enter the developer password to open the live values, tests, logs and power controls.",
             style = MaterialTheme.typography.bodyMedium, color = ControlGlass.Secondary)
         ControlFieldSurface(Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = typed,
-                onValueChange = { text ->
-                    typed = text.take(64)
-                    wrong = false
+            OutlinedSecureTextField(
+                state = password,
+                inputTransformation = InputTransformation {
+                    if (length > 64) delete(64, length)
                 },
-                singleLine = true,
                 label = { Text("Password", maxLines = 1) },
                 textStyle = MaterialTheme.typography.bodyLarge,
-                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { tryUnlock() }),
+                textObfuscationMode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                onKeyboardAction = { tryUnlock() },
                 trailingIcon = {
                     GlassIconButton(
                         if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
@@ -1547,11 +1594,11 @@ private fun DeveloperLockPanel(onUnlock: (String) -> Boolean) {
         ControlButton(
             text = "Unlock",
             onClick = ::tryUnlock,
-            enabled = typed.isNotBlank(),
+            enabled = password.text.isNotBlank(),
             icon = Icons.Rounded.LockOpen,
             modifier = Modifier.fillMaxWidth()
         )
-        Hint("Everyday controls are on Home and in Robot controls. The red STOP always works.")
+        Hint("Everything for the daily work is on Home. The red STOP needs no password.")
     }
 }
 
@@ -1600,33 +1647,22 @@ private fun ToggleRow(
 private fun toggleAction(value: Boolean?, turnOn: OperatorAction, turnOff: OperatorAction): OperatorAction? =
     value?.let { if (it) turnOff else turnOn }
 
-/**
- * The same marble backdrop as every other tab (owner, 2026-11-19: "the control background was
- * different ... the original marble"), under the controls' own red/rose glass panels.
- */
+/** The same marble backdrop as every other tab, under the page's own glass panels. */
 @Composable
-private fun ControlsGlassFrame(
-    section: ControlsSection,
+private fun DeveloperFrame(
+    section: DevSection,
     subtitle: String,
     subtitleColor: Color,
-    onGuide: () -> Unit,
     content: @Composable (PaddingValues) -> Unit
 ) {
     GlassScaffold(
         backdrop = Backdrop.Vivid,
         topBar = {
             GlassTopBar(
-                title = section.label,
+                title = "Developer",
                 subtitle = subtitle,
                 subtitleColor = subtitleColor,
-                navigationIcon = { IconOrb(section.icon, section.accent, size = 42.dp) },
-                actions = {
-                    GlassIconButton(
-                        icon = Icons.Rounded.Info,
-                        contentDescription = "How to use GARBY",
-                        onClick = onGuide
-                    )
-                }
+                navigationIcon = { IconOrb(section.icon, section.accent, size = 42.dp) }
             )
         },
         // GlassScaffold already adds the floating dock's clearance to this padding.
@@ -1634,10 +1670,25 @@ private fun ControlsGlassFrame(
     )
 }
 
+/** Scrolls beneath the floating header and dock: their clearance belongs to the content. */
+@Composable
+private fun PageColumn(padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(padding)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ControlsSectionPicker(selected: ControlsSection, onSelect: (ControlsSection) -> Unit) {
-    val sections = ControlsSection.entries
+private fun DevSectionPicker(selected: DevSection, onSelect: (DevSection) -> Unit) {
+    val sections = DevSection.entries
     val minTabHeight = 62.dp
     val tabPadding = 10.dp
     val rowPadding = 20.dp
@@ -1709,27 +1760,6 @@ private fun ControlsSectionPicker(selected: ControlsSection, onSelect: (Controls
 }
 
 @Composable
-private fun SectionIntro(section: ControlsSection) {
-    GlassPanel(
-        modifier = Modifier.widthCap().fillMaxWidth(),
-        glow = section.accent,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        val (title, detail) = when (section) {
-            ControlsSection.Control -> "Robot controls" to "What to do after the red STOP, and the sensor settings"
-            ControlsSection.Developer -> "Developer tools" to
-                "Where GARBY is, route tests, bench tests, remote nudges and the RunStart list"
-            ControlsSection.Danger -> "Danger zone" to
-                "Reboot or shut down GARBY's computers. Each asks first; the emergency stop stays on."
-        }
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-            color = ControlGlass.Text)
-        Text(detail, style = MaterialTheme.typography.bodyMedium, color = ControlGlass.Secondary)
-    }
-}
-
-@Composable
 private fun ControlPanel(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(18.dp),
@@ -1738,8 +1768,8 @@ private fun ControlPanel(
     content: @Composable ColumnScope.() -> Unit
 ) {
     GlassPanel(
-        modifier = modifier,
-        glow = LocalControlsSection.current.accent,
+        modifier = modifier.fillMaxWidth(),  // never as narrow as its words
+        glow = LocalDevSection.current.accent,
         contentPadding = contentPadding,
         onClick = onClick,
         onClickLabel = onClickLabel,
@@ -1749,7 +1779,7 @@ private fun ControlPanel(
 
 @Composable
 private fun ControlPanelHeading(title: String, icon: ImageVector) {
-    val accent = LocalControlsSection.current.accent
+    val accent = LocalDevSection.current.accent
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.semantics { heading() }) {
         IconOrb(icon, accent, size = 34.dp)
@@ -1786,7 +1816,7 @@ private fun ControlButton(
     accentOverride: Color? = null,
     nudgeGesture: NudgeGesture? = null
 ) {
-    val section = LocalControlsSection.current
+    val section = LocalDevSection.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     if (nudgeGesture != null) {
@@ -1875,56 +1905,53 @@ private fun ControlButton(
     }
 }
 
-private const val CONTROLS_PREVIEW_NOW = 1_800_000_000_000L
+private const val DEVELOPER_PREVIEW_NOW = 1_800_000_000_000L
 
-private fun previewControlsState(developer: Boolean) = OperatorUiState(
-    status = OperatorStatus(updatedAtMs = CONTROLS_PREVIEW_NOW, supported = true, connected = true,
+private fun previewDeveloperState(developer: Boolean) = OperatorUiState(
+    status = OperatorStatus(updatedAtMs = DEVELOPER_PREVIEW_NOW, supported = true, connected = true,
         emergencyStopped = !developer, ultrasonicEnabled = true, canConfigure = true,
         canRelease = true, canContinue = true, canReverse = true, canReset = true,
         readOnlyAllowed = true, robotState = "IDLE", developerEnabled = developer,
-        developerBlocked = if (developer) "" else "Emergency stop is on. Release it on the Controls tab first.",
+        developerBlocked = if (developer) "" else "Emergency stop is on. Release it first.",
         developerMessage = "“Forward” finished. Normal safety checks are back on.",
         developerResult = "Motor 1 +400 steps (≈+5.1 cm), motor 2 +400 steps (≈+5.1 cm); gyro turned +0.12°.",
         developerRun = DeveloperRun(known = true, place = RunPlace.Partway, step = 1, done = 420,
             steps = listOf(com.thesis.garby.realtime.RunStep('F', 4000), com.thesis.garby.realtime.RunStep('L', 980)),
             speed = 2351, accel = 4800, message = "“RunStart list” stopped by the emergency stop."),
         message = "Controller settings confirmed"),
-    statusLoaded = true, nowMs = CONTROLS_PREVIEW_NOW, online = true, cloudConnected = true
+    statusLoaded = true, nowMs = DEVELOPER_PREVIEW_NOW, online = true, cloudConnected = true
 )
 
-@Preview(name = "Controls · red glass", widthDp = 400, heightDp = 1500, showBackground = true)
+@Preview(name = "Developer · live", widthDp = 400, heightDp = 1900, showBackground = true)
 @Composable
-private fun ControlsGlassPreview() {
-    GarbyTheme { ControlsContent(previewControlsState(false), { _, _, _ -> }, {}) }
+private fun DeveloperLivePreview() {
+    GarbyTheme { DeveloperContent(previewDeveloperState(false), { _, _, _ -> }, {}) }
 }
 
-@Preview(name = "Developer · rose glass", widthDp = 400, heightDp = 2100, showBackground = true)
+@Preview(name = "Developer · tests", widthDp = 400, heightDp = 2600, showBackground = true)
 @Composable
-private fun DeveloperGlassPreview() {
-    GarbyTheme { ControlsContent(previewControlsState(true), { _, _, _ -> }, {}, ControlsSection.Developer) }
+private fun DeveloperTestsPreview() {
+    GarbyTheme { DeveloperContent(previewDeveloperState(true), { _, _, _ -> }, {}, DevSection.Tests) }
 }
 
 @Preview(name = "Developer · locked", widthDp = 400, heightDp = 900, showBackground = true)
 @Composable
 private fun DeveloperLockedPreview() {
+    GarbyTheme { DeveloperContent(previewDeveloperState(true), { _, _, _ -> }, {}, unlocked = false) }
+}
+
+@Preview(name = "Developer · power", widthDp = 400, heightDp = 1300, showBackground = true)
+@Composable
+private fun DeveloperPowerPreview() {
+    val state = previewDeveloperState(false)
     GarbyTheme {
-        ControlsContent(previewControlsState(true), { _, _, _ -> }, {}, ControlsSection.Developer,
-            developerUnlocked = false)
+        DeveloperContent(state.copy(status = state.status?.copy(canPowerPi = true, bootStart = false,
+            software = "DANGER-20261118", launcherMode = "headless")), { _, _, _ -> }, {}, DevSection.Power)
     }
 }
 
-@Preview(name = "Danger · amber glass", widthDp = 400, heightDp = 1200, showBackground = true)
+@Preview(name = "Developer · large text", widthDp = 360, heightDp = 1900, fontScale = 1.5f)
 @Composable
-private fun DangerGlassPreview() {
-    val state = previewControlsState(false)
-    GarbyTheme {
-        ControlsContent(state.copy(status = state.status?.copy(canPowerPi = true, bootStart = false,
-            software = "DANGER-20261118", launcherMode = "headless")), { _, _, _ -> }, {}, ControlsSection.Danger)
-    }
-}
-
-@Preview(name = "Controls · large text", widthDp = 360, heightDp = 1600, fontScale = 1.5f)
-@Composable
-private fun ControlsLargeTextPreview() {
-    GarbyTheme { ControlsContent(previewControlsState(false), { _, _, _ -> }, {}) }
+private fun DeveloperLargeTextPreview() {
+    GarbyTheme { DeveloperContent(previewDeveloperState(false), { _, _, _ -> }, {}) }
 }

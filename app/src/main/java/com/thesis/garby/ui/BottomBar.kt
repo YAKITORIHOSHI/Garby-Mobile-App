@@ -26,13 +26,14 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Report
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,15 +60,17 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.sp
 import com.thesis.garby.performance.LocalPerformanceProfile
 import com.thesis.garby.ui.glass.Backdrop
 import com.thesis.garby.ui.glass.GlassBackdrop
@@ -113,29 +116,32 @@ fun PaddingValues.withFloatingDockInset(): PaddingValues {
     )
 }
 
-/** The five places of the app, in bar order: the map in the middle (owner, 2026-11-19). */
+/**
+ * The five places of the app, in bar order: the map in the middle (owner, 2026-11-19). The first
+ * four are for everyone; Developer opens with its password (owner, 2026-12-24).
+ */
 enum class GarbyTab(val route: String, val label: String, val icon: ImageVector) {
-    Home("dashboard", "Home", Icons.Rounded.Home),
-    Controls("controls", "Controls", Icons.Rounded.Tune),
+    Home("home", "Home", Icons.Rounded.Home),
+    Status("status", "Status", Icons.Rounded.MonitorHeart),
     Map("map", "Map", Icons.Rounded.Radar),
-    Activity("return", "Activity", Icons.Rounded.History),
-    Logs("logs", "Logs", Icons.Rounded.Description);
+    Help("help", "Help", Icons.AutoMirrored.Rounded.HelpOutline),
+    Developer("developer", "Developer", Icons.Rounded.Build);
 
     companion object {
         fun fromRoute(route: String?): GarbyTab = entries.firstOrNull { it.route == route } ?: Home
     }
 }
 
-/** What the stop button says. It reports what the controllers confirmed, never just a tap. */
+/** What the stop button says. It reports what GARBY confirmed, never just a tap. */
 enum class StopButtonState(val text: String, val detail: String) {
-    Ready("EMERGENCY STOP", "Stops GARBY's wheels"),
+    Ready("STOP", "Stops GARBY at once"),
     Sending("SENDING STOP…", "Waiting for GARBY"),
-    Requested("STOP SENT", "Waiting for the controllers to confirm"),
-    Confirmed("STOPPED", "Confirmed by the controllers. Release it in Controls"),
-    Offline("EMERGENCY STOP", "This phone is offline"),
-    CloudUnavailable("EMERGENCY STOP", "Unavailable: this phone is disconnected from GARBY"),
-    PiUnavailable("EMERGENCY STOP", "Unavailable: Raspberry Pi is offline or not reporting"),
-    ControllersUnavailable("EMERGENCY STOP", "Unavailable: MCU is offline or not reporting");
+    Requested("STOP SENT", "Waiting for GARBY to confirm"),
+    Confirmed("STOPPED", "Choose on Home what GARBY does next"),
+    Offline("STOP", "Not possible: this phone is offline"),
+    CloudUnavailable("STOP", "Not possible: no connection to GARBY"),
+    PiUnavailable("STOP", "Not possible: GARBY is not reporting"),
+    ControllersUnavailable("STOP", "Not possible: GARBY's parts are still connecting");
 
     val available: Boolean get() = this == Ready || this == Requested || this == Confirmed
 }
@@ -155,7 +161,8 @@ fun GarbyBottomBar(
     stopState: StopButtonState,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
-    metrics: FloatingDockMetrics = remember { FloatingDockMetrics() }
+    metrics: FloatingDockMetrics = remember { FloatingDockMetrics() },
+    onRefresh: ((GarbyTab) -> Unit)? = null
 ) {
     val density = LocalDensity.current
     val ime = WindowInsets.ime
@@ -176,7 +183,7 @@ fun GarbyBottomBar(
                 .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp)
         ) {
             if (!keyboardOpen) StopButton(stopState, onStop)
-            DockTabs(selected, onSelect)
+            DockTabs(selected, onSelect, onRefresh)
         }
         if (keyboardOpen) {
             DisposableEffect(metrics) { onDispose { metrics.keyboardPx = 0 } }
@@ -283,7 +290,7 @@ private fun StopButton(state: StopButtonState, onStop: () -> Unit) {
 }
 
 @Composable
-private fun DockTabs(selected: GarbyTab, onSelect: (GarbyTab) -> Unit) {
+private fun DockTabs(selected: GarbyTab, onSelect: (GarbyTab) -> Unit, onRefresh: ((GarbyTab) -> Unit)?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -291,7 +298,10 @@ private fun DockTabs(selected: GarbyTab, onSelect: (GarbyTab) -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         GarbyTab.entries.forEach { tab ->
-            TabItem(tab, tab == selected, { onSelect(tab) }, Modifier.weight(1f))
+            val active = tab == selected
+            val refresh: (() -> Unit)? =
+                if (active && onRefresh != null) ({ onRefresh(tab) }) else null
+            TabItem(tab, active, { if (!active) onSelect(tab) }, refresh, Modifier.weight(1f))
         }
     }
 }
@@ -301,14 +311,23 @@ private fun TabItem(
     tab: GarbyTab,
     selected: Boolean,
     onClick: () -> Unit,
+    onRefresh: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val tint = if (selected) GarbyColors.TextPrimary else GarbyColors.TextMuted
     Column(
         modifier
             .heightIn(min = 54.dp)
-            .glassTab(selected, onClick)
-            .padding(horizontal = 1.dp, vertical = 7.dp),
+            .glassTab(selected, onDoubleClick = onRefresh, onClick = onClick)
+            .semantics {
+                if (onRefresh != null) {
+                    customActions = listOf(CustomAccessibilityAction("Refresh ${tab.label}") {
+                        onRefresh()
+                        true
+                    })
+                }
+            }
+            .padding(horizontal = 5.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -325,8 +344,10 @@ private fun TabItem(
             color = tint,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            // With large text "Developer" broke in the middle of the word.
+            autoSize = TextAutoSize.StepBased(minFontSize = 7.sp,
+                maxFontSize = MaterialTheme.typography.labelSmall.fontSize, stepSize = 0.5.sp)
         )
     }
 }

@@ -46,6 +46,9 @@ sealed interface OperatorSubmission {
 /** What one map lease renewal achieved. */
 enum class MapLease { Held, NotAnOperator, Failed }
 
+internal enum class SweepLeaseUpdate { Start, Renew, Release }
+internal enum class SweepLeaseResult { Held, Occupied, Denied, Unconfirmed }
+
 /**
  * Realtime Database access for phone control and the LiDAR map. Listeners live only while a
  * screen collects them; the map lease is written only while the map is on screen.
@@ -54,8 +57,10 @@ object OperatorDb {
     private const val TAG = "GarbyOperator"
     private val validDeviceId = Regex("^[A-Za-z0-9_-]{1,64}$")
     private val monitoringScope by lazy { CoroutineScope(SupervisorJob() + GarbyDispatchers.background) }
+    internal val controlsRefresh = MonitoringRefresh()
     private val sharedOperatorStatus by lazy {
-        observeOperatorStatus(RtdbConstants.DEFAULT_DEVICE_ID).shareWhileObserved(monitoringScope)
+        controlsRefresh.results { observeOperatorStatus(RtdbConstants.DEFAULT_DEVICE_ID) }
+            .shareLatestWhileObserved(monitoringScope)
     }
 
     /** The database rules accept requests and map leases only from listed accounts. */
@@ -99,9 +104,13 @@ object OperatorDb {
     }
 
     /** The Pi's mirror of its Controls tab; null until the Pi has written one. */
-    fun operatorStatus(deviceId: String = RtdbConstants.DEFAULT_DEVICE_ID): Flow<OperatorStatus?> {
+    fun operatorStatus(deviceId: String = RtdbConstants.DEFAULT_DEVICE_ID): Flow<OperatorStatus?> =
+        operatorStatusUpdates(deviceId).map { it.getOrThrow() }
+
+    internal fun operatorStatusUpdates(deviceId: String): Flow<Result<OperatorStatus?>> {
         requireValid(deviceId)
-        return if (deviceId == RtdbConstants.DEFAULT_DEVICE_ID) sharedOperatorStatus else observeOperatorStatus(deviceId)
+        return if (deviceId == RtdbConstants.DEFAULT_DEVICE_ID) sharedOperatorStatus
+        else controlsRefresh.results { observeOperatorStatus(deviceId) }
     }
 
     private fun observeOperatorStatus(deviceId: String): Flow<OperatorStatus?> {
@@ -119,6 +128,7 @@ object OperatorDb {
             pending = snapshot.bool("pending") ?: false,
             emergencyStopped = snapshot.bool("emergencyStopped"),
             ultrasonicEnabled = snapshot.bool("ultrasonicEnabled"),
+            frontRangeState = FrontRangeState.fromWire(snapshot.string("frontRangeState")),
             canConfigure = snapshot.bool("canConfigure") ?: false,
             canRelease = snapshot.bool("canRelease") ?: false,
             canContinue = snapshot.bool("canContinue") ?: false,
@@ -145,12 +155,15 @@ object OperatorDb {
             launcherMode = launcher.string("mode").orEmpty(),
             launcherStartedAtMs = launcher.long("startedAt") ?: 0L,
             software = launcher.string("software").orEmpty(),
+            boards = launcher.child("boards").children.joinToString { "${it.key} ${it.value}" },
             bootStart = launcher.bool("bootStart"),
             parts = parseParts(snapshot.child("parts").value),
             route = parseRouteStatus(snapshot.child("route").value),
             trip = parseTripProgress(snapshot.child("trip").value),
             phoneNudgeHold = snapshot.bool("phoneNudgeHold") == true,
-            runStartLimits = snapshot.long("runStartLimits")?.toInt() ?: 1
+            runStartLimits = snapshot.long("runStartLimits")?.toInt() ?: 1,
+            alarm = snapshot.child("automation").string("alarm"),
+            alarmWaits = snapshot.child("automation").string("waiting").orEmpty()
         )
     }
 
@@ -199,6 +212,62 @@ object OperatorDb {
             .conflate().flowOn(GarbyDispatchers.background)
     }
 
+    internal fun frontRangeSweepFrames(deviceId: String): Flow<FrontRangeSweepFrame?> {
+        requireValid(deviceId)
+        return snapshots("devices/$deviceId/map/frontRange").map { decodeFrontRangeSweep(it.value) }
+            .conflate().flowOn(GarbyDispatchers.background)
+    }
+
+    internal suspend fun writeFrontRangeSweepLease(
+        deviceId: String, id: String, uid: String, update: SweepLeaseUpdate
+    ): SweepLeaseResult {
+        requireValid(deviceId)
+        val expiresAt = GarbyRealtimeDb.serverNowMs() + 3_500L
+        val ref = database.getReference("devices/$deviceId/commands/frontRangeMap")
+        return withTimeoutOrNull(1_500L) {
+            suspendCancellableCoroutine { continuation ->
+                ref.runTransaction(object : Transaction.Handler {
+                    override fun doTransaction(data: MutableData): Transaction.Result {
+                        if (!continuation.isActive) return Transaction.abort()
+                        // An empty local cache can precede a live server value. Let the
+                        // transaction compare it before a renew or release decides ownership.
+                        if (data.value == null && update != SweepLeaseUpdate.Start) return Transaction.success(data)
+                        val now = GarbyRealtimeDb.serverNowMs()
+                        val previousExpiry = (data.child("expiresAt").value as? Number)?.toLong() ?: 0L
+                        val ours = data.child("id").value == id && data.child("by").value == uid
+                        when (update) {
+                            SweepLeaseUpdate.Start -> {
+                                if (previousExpiry > now || expiresAt <= now) return Transaction.abort()
+                                data.value = mapOf("id" to id, "by" to uid, "expiresAt" to expiresAt)
+                            }
+                            SweepLeaseUpdate.Renew -> {
+                                if (!ours || previousExpiry <= now || expiresAt <= previousExpiry) {
+                                    return Transaction.abort()
+                                }
+                                data.child("expiresAt").value = expiresAt
+                            }
+                            SweepLeaseUpdate.Release -> {
+                                if (!ours) return Transaction.abort()
+                                data.value = null
+                            }
+                        }
+                        return Transaction.success(data)
+                    }
+
+                    override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+                        if (continuation.isActive) continuation.resume(when {
+                            error?.code == DatabaseError.PERMISSION_DENIED -> SweepLeaseResult.Denied
+                            error != null -> SweepLeaseResult.Unconfirmed
+                            committed && (update == SweepLeaseUpdate.Release || snapshot?.child("id")?.value == id) ->
+                                SweepLeaseResult.Held
+                            else -> SweepLeaseResult.Occupied
+                        })
+                    }
+                }, false)
+            }
+        } ?: SweepLeaseResult.Unconfirmed
+    }
+
     /** Sleeping maps retain only this scalar listener, rather than a decoded scan/snapshot. */
     fun mapTimestamp(deviceId: String = RtdbConstants.DEFAULT_DEVICE_ID): Flow<Long> {
         requireValid(deviceId)
@@ -221,11 +290,12 @@ object OperatorDb {
             hold = snapshot.string("hold").orEmpty(),
             wallLeftCm = snapshot.double("wl"),
             wallRightCm = snapshot.double("wr"),
-            headingDeg = snapshot.double("h")
+            headingDeg = snapshot.double("h"),
+            frontRange = decodeFrontRange(snapshot.child("frontRange").value)
         )
     }
 
-    /** The Pi's log lines (Logs tab), oldest first; written only while a lease is held. */
+    /** The Pi's log lines (Logs page), oldest first; written only while a lease is held. */
     fun logLines(deviceId: String = RtdbConstants.DEFAULT_DEVICE_ID): Flow<List<LogLine>> {
         requireValid(deviceId)
         return snapshots("devices/$deviceId/logs/lines").map { parseLogLines(it.value) }
@@ -239,7 +309,7 @@ object OperatorDb {
     suspend fun renewMapLease(deviceId: String, uid: String): MapLease =
         renewLease(deviceId, "map", uid)
 
-    /** The same for the Logs tab: the Pi writes its log only while this lease is fresh. */
+    /** The same for the Logs page: the Pi writes its log only while this lease is fresh. */
     suspend fun renewLogLease(deviceId: String, uid: String): MapLease =
         renewLease(deviceId, "logs", uid)
 

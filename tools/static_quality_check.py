@@ -108,7 +108,7 @@ disposal_sources = {
     "realtime/DeviceViewModel.kt": ["collectDisposal(this)", "disposalJob?.isActive",
         "GarbyDispatchers.background"],
     "realtime/DisposalLogic.kt": ["manualDisposalReady != true", "RobotState.Idle",
-        "DisposalStatus.Unknown", "Follow the robot status for arrival"],
+        "DisposalStatus.Unknown", "GARBY took the trip."],
 }
 for relative, required in disposal_sources.items():
     path = JAVA / "com/thesis/garby" / relative
@@ -124,7 +124,7 @@ home = (operator_root / "MainDashboard.kt").read_text(encoding="utf-8")
 for action in ("onManualDisposal", "onReturn"):
     if not re.search(rf"onConfirm\s*=\s*\{{\s*confirming\s*=\s*null\s+{action}\(\)\s*\}}", home):
         fail(f"Home's confirmation must close before calling {action}")
-if "requestReturn" in (operator_root / "ReturnScreen.kt").read_text(encoding="utf-8"):
+if "requestReturn" in (operator_root / "StatusScreen.kt").read_text(encoding="utf-8"):
     fail("Only Home should offer the return request")
 operator_vm = (operator_root / "OperatorViewModel.kt").read_text(encoding="utf-8")
 operator_db = (operator_root / "realtime/OperatorDb.kt").read_text(encoding="utf-8")
@@ -202,7 +202,7 @@ for resource_type, name in re.findall(r"R\.(drawable|font)\.([A-Za-z0-9_]+)", so
     if name not in resource_stems[resource_type]:
         fail(f"Missing R.{resource_type}.{name}")
 
-if len(resource_stems["font"]) > 3:
+if len(resource_stems["font"]) > 1:
     fail("Unexpected Montserrat font payload growth")
 
 if failures:

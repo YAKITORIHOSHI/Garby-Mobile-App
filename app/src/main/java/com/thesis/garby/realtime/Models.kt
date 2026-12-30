@@ -5,7 +5,8 @@ data class SensorReading(
     val value: Float,
     val unit: String,
     val sensorType: String,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val noEcho: Boolean = false
 )
 
 /**

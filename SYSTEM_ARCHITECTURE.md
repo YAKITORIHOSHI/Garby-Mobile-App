@@ -1,26 +1,57 @@
-# GARBY Android integration — 2026-11-13
+# GARBY Android integration
 
 In the coordinated workspace, the robot-wide architecture is authoritative for Pi/MCU behavior.
 This Android repository describes its Firebase integration here and in
 [FIREBASE_CONFIGURATION.md](FIREBASE_CONFIGURATION.md). Live Firebase and hardware remain
 external acceptance items.
 
-## Map, controls and arrivals — 2026-11-17
+## Start page, sign-in and updates — 2026-12-24
 
-The activity-scoped AuthViewModel observes the existing process-wide validated-network
-StateFlow throughout the app lifecycle. `watchSessionInternet` confirms an offline transition
-for three seconds; online recovery cancels that pending action. Confirmed offline state ends
-the local session, clears the registered operator/return ViewModel state, cancels a pending
-sign-in and routes to Connect. The owner selected retention of the phone's approved Firebase
-identity: outage handling closes the local app session without FirebaseAuth.signOut.
-An explicit Sign out still uses the existing Firebase sign-out behavior. Cleanup callbacks are
-registered by authenticated composition and removed on disposal. Rotation alone does not end
-the session. A late auth completion is refused until a new deliberate Connect, and Connect
-is disabled while Android reports no validated internet. Reconnection never auto-signs in.
-This is network callback processing plus a cancellable one-shot delay, not periodic probing.
-Callbacks use the delivered NetworkCapabilities rather than synchronously querying Android
-inside a callback. A current-network check ignores late loss/capability events from the previous
-default network during a handoff. INTERNET and VALIDATED are required; Wi-Fi alone is insufficient.
+Every start passes `StartScreen`. `GarbyApp` opens the tabs when `AuthState.Authenticated` and
+`UpdateState.Done` both hold.
+
+**Update.** `update/AppUpdateViewModel.kt` waits for validated internet, then reads the one published
+release from GitHub's API without an account (5 s limit; no answer means no update). `releaseFrom` takes
+the version code from the notes ("version code **10**"), the APK's address in this repository and the
+SHA-256 digest GitHub publishes for it. `isUpdate` compares the digest with the installed APK's own and
+the code with the installed one. `saveVerified` keeps a download only when its digest matches. `checkApk`
+compares package, version and signer before `installIntent` opens Android's installer through a
+`FileProvider`. `UpdateInstalledReceiver` empties the download folder after the update, and so does a start
+that finds nothing newer. A copy signed with another key is told to be reinstalled. The check repeats at
+most once an hour while the app stays open.
+
+**Sign-in.** `LoginDay.kt`: a sign-in is valid until the next 5:00 local time. `AuthViewModel` keeps its
+time and ends the session when the day ends, also at the return to the screen. **Sign out** ends the day's
+sign-in and the notifications. The Firebase identity, and with it the phone's approved ID, stays in every
+case: until version code 9 signing out dropped it, and the phone had to be approved again.
+
+**Internet.** `NetworkConnectivityManager` holds the validated default network and asks Android again when
+the app comes to the screen, because a sleeping phone can miss callbacks. `watchSessionInternet` ends the
+session after 8 s without internet while the app is on screen, and resumes it by itself when the internet
+returns within the same day. `GarbyRealtimeDb.reconnect()` replaces the socket that died during the sleep.
+`MonitoringFlow.reattaching` attaches a listener again after the server ended it, for example when the
+sign-in token ran out. A listener that failed once used to stay failed, because `RobotAlertWatcher`
+observes the shared stream for the life of the process.
+Callbacks use the delivered NetworkCapabilities. INTERNET and VALIDATED are both required.
+
+## Home, Status, Map, Help and Developer — 2026-12-24
+
+| Tab | Source | Words and rules |
+| --- | --- | --- |
+| Home | `MainDashboard.kt`, `ui/HallwayMap.kt` | `ui/HomePresentation.kt` |
+| Status | `StatusScreen.kt` | `ui/StatusUi.kt` |
+| Map | `MapScreen.kt` | `lowSensorText`, `markerSummary` |
+| Help | `ui/HelpScreen.kt` | `ui/GarbyGuide.kt` |
+| Developer | `DeveloperScreen.kt`, `LogsPanel.kt`, `SensorReadings.kt` | `realtime/OperatorModels.kt` |
+
+`TripProgress.kt` turns the Pi's `operator.trip` (step, position 0-999 and, since `SIDETILT-20261224`,
+`stepsCm`) into a place on the hallway, metres to go and the time left. Older robot software gets the
+known route lengths. `HallwayMap` eases between reports while GARBY drives.
+`OperatorViewModel.homeControls` carries what Home needs of the operator gate: which requests are blocked
+and why, the one being sent, and what became of the last. Home's requests are the same
+`commands/operator` actions the Developer tab sends.
+
+## Trips, Map and arrivals — 2026-11-17
 
 The Home trip tracker uses `RobotActivity.kt` to project the fresh
 operator mirror into execution labels; it does not participate in any command gate. Pi/cloud/
@@ -45,8 +76,8 @@ requested by the owner. It runs only while waiting on a RESUMED Map lifecycle, w
 in the drawing callback and cached geometry/brushes. Live data and ten-second sleep remove it.
 Range limits, map size, lease lifecycle and scroll-under-bar behavior are unchanged.
 
-`MainDashboard` owns the Return to Base action and confirmation. `ReturnScreen` shows the
-read-only return history, readiness, and system reports on Activity.
+`MainDashboard` owns the Return to Base action and confirmation. `StatusScreen` shows the
+read-only return history, readiness and parts.
 
 `MapScreen` limits the drawing to 320 dp without changing the 2/4/8 m ranges or the 360
 returns. `drawWithCache` retains geometry only for the current frame/range/display size.
@@ -70,27 +101,19 @@ after reconnect. Generic IDLE does not prove arrival. The last arrival is histor
 current location can become in transit or unknown. This is route-completion telemetry from
 open-loop travel, not an independently measured physical position.
 
-## Controls presentation — 2026-11-17
+## Developer presentation
 
-`ControlsScreen.kt` keeps the original GARBY red/rose palette for Controls and Developer,
-opaque foreground text, explicit status labels, outlined insets and bright selected sections.
-The UI is split into a state-bound `ControlsScreen` and previewable `ControlsContent`. The latter
-receives the existing three-argument `OperatorViewModel.send` callback and notice dismissal.
-Its `ControlButton` uses the same enabled/loading state and command gate as before.
-
-Controls shares the sampled marble backdrop, refractive header and cached glass brushes with the
-other tabs. Its fields, menus, sensor switches and disabled actions use the shared glass surface.
-Button feedback runs on interaction. The conservative performance profile skips scale animation.
-Sensor and speed selectors wrap and expose checkbox and radio semantics. Action labels can wrap.
-Existing action IDs, confirmations, request payloads and motion behavior are unchanged.
-
-Android Studio previews cover Controls, Developer and 1.5× text. A separately rendered vector
-layout reference is labelled as a design reference; it is not Android runtime evidence.
+`DeveloperScreen.kt` keeps the original GARBY red/rose palette, with amber for Power. The state-bound
+`DeveloperScreen` wraps the previewable `DeveloperContent`, which receives `OperatorViewModel.send` and the
+notice dismissal. The password panel is the whole page until it is unlocked. Four pages (`DevSection`:
+Live, Tests, Logs, Power) share one picker. `LiveReadings` collects the raw sensors only while Live is on
+screen. Its buttons use the enabled/loading state and command gate below. Speed choices expose radio
+semantics and sensor checks switch semantics. The conservative performance profile skips scale animation.
 
 ## Controls gating — 2026-11-18
 
 Every enabled/disabled decision is `operatorBlockReason` in `realtime/OperatorModels.kt`, and
-each mirrors the Pi function the request reaches. Controls-section actions use the mirror's
+each mirrors the Pi function the request reaches. Route, sensor and power actions use the mirror's
 `can*` flags. Developer tests and nudges use the Pi's `developerEnabled`, showing its
 `developerBlocked` reason; RunStart uses `developerRun` the way the Pi's RunStart tab does
 (Continue at start/part-way, Reverse at part-way/end, either also while the stop is latched and
@@ -107,6 +130,34 @@ in `developerMessage`/`developerResult`. Tap nudges last 0.6 s. A held arrow ren
 expiry for each write and clears its own session on release, cancellation, tab changes or pause.
 The Pi checks the expiry before forwarding the start or a KEEP packet. Higher RunStart values
 require the Pi's updated `runStartLimits` report and the matching bridge and executor builds.
+
+## Optical range on Map
+
+The Map uses the fifteen-bearing `map/frame.frontRange.p` profile when present and
+accepts the seven legacy `mm` readings. It plots measured points from the front
+sensor and connects adjacent readings at similar depths. Missing readings and abrupt
+changes in depth leave gaps. The profile shares the front-range report's 1.6 s receipt
+deadline and requires a current LiDAR map frame.
+
+Since robot build `TOFMAP-20261204`, `frontRange.o` lists up to 8 places the executor's
+look mapped, as `[forward cm, left cm, 1 for a post]` from the front sensor
+(`FrontRangePoint`). A damaged list shows nothing and keeps the readings. The radar and
+the ToF map draw them as cyan squares, filled for a post. They are display only.
+
+## Optical range sweep — 2026-12-01
+
+The unlocked Developer card starts an owner-bound `commands/frontRangeMap` lease. It
+renews while GARBY reports IDLE, the stop released and front distance enabled. Leaving
+the card, pausing the app, stopping the test or losing the data ends renewal. The app
+clears only the lease with its own owner and session ID.
+
+The card observes `map/frontRange` for its active session. It uses the Pi's receipt times
+to expire the latest report and each bearing. The optional `profile` carries 33 bins from
+64° right to 64° left in 4° increments. Earlier Pi versions supply the 17 bins at 8° spacing.
+The radar draws positive returns from the sensor origin and connects adjacent ones with
+similar ranges and receipt times. Missing, unusable, stale and widely separated returns
+break the surface line.
+[Robot architecture](https://github.com/YAKITORIHOSHI/Garby/blob/main/SYSTEM_ARCHITECTURE.md)
 
 ## App-wide monitoring and floating navigation — 2026-11-17
 
@@ -125,15 +176,19 @@ existing current-time/network/auth checks; incoming reports and acknowledgements
 `stopButtonStates` maps operator snapshots to the existing stop-state rules and suppresses
 unchanged results. Only `FloatingOperatorDock` collects that projection. `GarbyNavHost` never
 collects full operator state, so ordinary map frames and clock ticks do not invalidate navigation.
+Dock tabs slide pages across the full viewport, following the tab order and layout direction.
+Double-tapping the selected tab reloads its live Firebase listeners in place. Shared report
+listeners reattach once for all observers. Map and Logs resume their existing publication leases
+while visible, and the app reports the start of a refresh.
 The overlay dock's measured height is supplied by `LocalFloatingDockInset`; GlassScaffold (the
-Controls frame is one too) adds it to content padding while backgrounds fill the whole page. The dock's
+Developer frame is one too) adds it to content padding while backgrounds fill the whole page. The dock's
 outer box is transparent; only its rounded glass container and controls paint a background.
 The original red/rose palette and control command contracts are preserved.
 
-Map and Controls/Developer apply that padding after `verticalScroll` in their modifier
+Map and Developer apply that padding after `verticalScroll` in their modifier
 chain. It therefore scrolls with the content instead of shrinking the viewport before the
 header or dock. Content can pass behind both floating glass bars; the initial/final padding
-still leaves the first and last items reachable. Home and Activity use lazy content padding
+still leaves the first and last items reachable. Home and Status use lazy content padding
 for the same behavior. Neither the bars' hit targets nor their control gates change.
 
 These changes remove known shared work across device brands. They do not establish a new
@@ -154,7 +209,8 @@ clearance.
 | Pure rules, unit tested | `realtime/ReturnLogic.kt`, `Thresholds.kt`, `PiHealth.kt`, `SensorFreshness.kt`, `Models.kt` |
 | Dashboard state | `realtime/DeviceViewModel.kt` (screen-scoped, lifecycle-aware) |
 | Return workflow | `ReturnViewModel.kt` (activity-scoped, `SavedStateHandle`) |
-| Screens | `StartScreen.kt`, `MainDashboard.kt`, `ReturnScreen.kt` |
+| Screens | `StartScreen.kt`, `MainDashboard.kt`, `StatusScreen.kt`, `MapScreen.kt`, `DeveloperScreen.kt` |
+| App updates | `update/AppUpdate.kt`, `update/AppUpdateViewModel.kt` |
 | Glass design system | `ui/glass/GlassKit.kt`, `ui/glass/GlassVisuals.kt`, `ui/theme/` |
 
 ## What the dashboard shows
@@ -165,11 +221,11 @@ clearance.
   BLE down). A route track shows base, collection point and the robot's position by state.
 - **Presence** from the Pi heartbeat (`lastSeen`, every 30 s): live up to 90 s, then the state is
   shown as "Last known". This is re-evaluated every 5 s, so a silent Pi cannot stay "online".
-- **Bin and air**, with the executor's own thresholds (`MAIN_EXECUTOR_CODE`): load trigger 4.0 kg
-  (two filtered readings), 20 kg plausibility; MQ4/MQ137 normal < 400 ≤ warning < 700 ≤ danger;
-  MQ135 clean < 300 ≤ moderate < 500 ≤ poor < 700 ≤ very poor; the danger rule (any top band, or
-  all three second bands, three packets in a row). Weight is reported only while idle at base.
-  Bin distance is the sensor board's raw ultrasonic reading; its fill direction is not assumed.
+- **Bin and air** show timestamped sensor readings. The Bin card marks a usable echo at 90 cm
+  or less as full and shows **No echo** when the board reports a timeout.
+  The weight card shows its own threshold at 4.00 kg and treats readings above 20 kg as out
+  of range. The robot confirms three bin echoes or two weight samples before automatic disposal.
+  The Air cards display the reported values and ages for monitoring. Gas calibration is unverified.
 - **System health** reported by the Pi: heartbeat, BLE link, LiDAR, sensor board, CPU
   temperature (warning at 80 °C like the Pi) and decoded `get_throttled` flags (undervoltage,
   throttling, now or since boot), plus the phone's internet and the cloud connection. Values the
@@ -219,16 +275,15 @@ that fits the place (`ui/HomePresentation.kt`: Go at the Base, Return at the Col
 Release stop while the emergency stop is on, wait while on the way, ask the supervisor when not
 known). Bin, air and the supervisor's system details follow.
 
-Since 2026-11-20 (owner) the **i** is at the top of Controls and opens **How to use GARBY**
-(`ui/GarbyGuideSheet.kt`, words in `ui/GarbyGuide.kt`): a full-screen page (`GlassFullScreenDialog`)
-with a heading per part, one card per step, numbered or bulleted short lines and a colour key.
-The Controls tab's Developer section opens with a password (`realtime/DeveloperLock.kt`, only its
-SHA-256 digest in the app; `OperatorViewModel.developerUnlocked`, open until the app is closed or
-Lock). It is a convenience lock: the database rules and the Pi still decide every request.
+The guide is the Help tab since 2026-12-24 (`ui/HelpScreen.kt`, words in `ui/GarbyGuide.kt`): a heading per
+part, one card per step, numbered or bulleted short lines and a colour key.
+The Developer tab opens with a password (`realtime/DeveloperLock.kt`, only its SHA-256 digest in the app;
+`OperatorViewModel.developerUnlocked`, open until the app is closed or Lock). It is a convenience lock: the
+database rules and the Pi still decide every request.
 
 Cards keep their size while their words change (owner, 2026-11-20): changing values sit in rows
 that are always shown with a fixed number of lines (`InfoLine(lines)`, `ReasonSlot`, the Home first
-card's two-line note, the Map's Held by / Zones / Walls), the Controls "Last request" box is always
+card's two-line note, the Map's Held by / Zones / Walls), the Developer "Last request" box is always
 there, and a request in flight is shown by the pressed button's spinner, not by new text.
 
 ## Freshness and startup
@@ -282,11 +337,11 @@ vector from `design/garby_logo_source_2000x1467.webp` with
 Shared `glassSurface` samples the softly filtered marble in screen coordinates. A stronger
 magnification bends the image around the bevel on floating controls and overlays. The reduced
 profile uses the body sample and reflective rim on scrolling cards. Translucent tints and cool
-and rose reflections define the surface. Dialogs and Logs use denser glass for reading. Controls
+and rose reflections define the surface. Dialogs and Logs use denser glass for reading. Developer
 uses red, rose and amber section accents.
-The dock and Controls section picker share one selection capsule per tab group. Two spring
+The dock and the Developer section picker share one selection capsule per tab group. Two spring
 positions let it stretch and settle between tabs, with both positions read in the draw phase.
-The Controls section picker stacks its tabs when the labels need more room. Circular press
+The Developer section picker stacks its tabs when the labels need more room. Circular press
 feedback stays inside each tab group. The incoming dock page slides in the direction of the
 selected tab, and capable devices also crossfade the pages.
 Status colours come with an icon or a word. Text uses the Android sans serif, and the GARBY
@@ -296,8 +351,8 @@ All five tabs share one crimson marble backdrop. The visible image uses a 640 px
 cap and cached shading. Its matching blur is a bundled 235 × 418 px WebP. Pane placement
 updates the texture offset in the draw phase as the content scrolls, including on older Android
 versions. Small dialogs can sample the activity's backdrop from their own window.
-The Logs pane uses dense white-accent glass to keep its white, amber and red lines readable.
-Its top bar has Copy (the shown lines, as plain
+The log lines stand on dense white-accent glass to keep white, amber and red readable. The Logs page has
+a filter, Copy (the shown lines, as plain
 text, through `LocalClipboard`) and Clear. Clear is local to the phone: `OperatorViewModel`
 keeps a `LogClearMark` (the Pi run's `launcher.startedAt` and the newest line number) and
 `linesAfterClear` hides lines up to it; a mark from another Pi run, or above every line
@@ -323,8 +378,8 @@ source art in `design/`.
 
 ### Low-end rendering and background work (2.0.1)
 
-The 2026-11-17 follow-up removes blocking font loads: the three bundled Montserrat resources
-use `FontLoadingStrategy.Async`, with fallback text until loading completes. The Connect page
+The 2026-11-17 follow-up removes blocking font loads: the bundled Montserrat font of the wordmark
+uses `FontLoadingStrategy.Async`, with fallback text until loading completes. The start page
 uses three keyed lazy sections, retaining its scroll access and spacing without `BoxWithConstraints`.
 On the conservative profile, authentication and loaded/skeleton content render directly rather
 than using `AnimatedContent` with empty transitions; tab icons omit their scale animation state
@@ -340,7 +395,7 @@ trace is required before claiming the remaining lag resolved; historical results
 `performance/DevicePerformance.kt` selects a stable process-wide profile from Android's low-RAM
 flag, total RAM (up to 6 GiB), heap class (up to 192 MiB), or CPU count (up to four). No brand/model
 conditions are used. Both profiles draw the same glass texture and animate the dock selection.
-The reduced profile uses a short incoming tab slide and immediate gauge updates.
+The reduced profile uses a faster tab slide and immediate gauge updates.
 Loading spinners still indicate active work.
 
 All app-owned background CPU work uses one shared `Dispatchers.Default.limitedParallelism`
@@ -381,15 +436,16 @@ existing `isRunningToPointB` / `isReadyToReturn` events. The small icon is the m
 
 ## Build
 
-AGP 9.5.1, Gradle 9.9.1 (wrapper pinned by SHA-256), Kotlin 2.4.21, Compose BOM 2026.09.00,
-Firebase BoM 35.2.0, compileSdk 37.2, targetSdk 37, minSdk 26, Java 21. Android 17 target-only
+AGP 9.5.3, Gradle 9.9.4 (wrapper pinned by SHA-256), Kotlin 2.5.0, Compose BOM 2026.12.00,
+Firebase BoM 35.3.0, compileSdk 37.2, targetSdk 37, minSdk 26, Java 21. Android 17 target-only
 changes (local-network permission, certificate transparency, background audio, widgets) do not
 affect this Firebase-only app.
 
-For a checkout on a network share, the build machine can set an absolute `garby.buildRoot` in
-`local.properties` to put build outputs on its local disk. Gradle's project cache is a separate
-directory. Use `--project-cache-dir` to move that cache to local storage. The project disables
-the configuration cache by default because GVFS SMB can reject operations on
+For a checkout on a network share, `local.properties` accepts an absolute `garby.buildRoot`
+or `garby.buildRoot=auto` to write outputs to a per-checkout directory under the Windows user's
+`%LOCALAPPDATA%\garby-gradle-build`. When `LOCALAPPDATA` is unavailable, `auto` uses the default
+build directories. Use `--project-cache-dir` to move Gradle's project cache to local storage.
+The project disables the configuration cache by default because GVFS SMB can reject operations on
 `.gradle/configuration-cache/…/entry.bin`. Task-output caching remains enabled, and local builds
 can opt in with `--configuration-cache`. Daemon memory is 3 GB heap and 1 GB metaspace.
 
@@ -397,8 +453,8 @@ The Android repository runs its own unit tests, assembly and lint. Optional inte
 checks in the separate robot repository can use an external app checkout. Here,
 `python -B tools/static_quality_check.py` checks release invariants without an Android SDK.
 Release assembly is signed with the persistent release key (alias `garby-release`) when
-`GARBY_KEYSTORE_FILE` supplies it, as the CI workflow does from repository secrets, and is
-unsigned otherwise; no build makes up a release key.
+`GARBY_KEYSTORE_FILE` supplies it, as the CI workflow does from repository secrets, and with this
+computer's debug key otherwise. The workflow fails without the release key.
 
 `:app:assembleBenchmark` creates an installable, non-debuggable, R8-minified build signed with
 the local development key, for performance checks on the phone. It uses the same application

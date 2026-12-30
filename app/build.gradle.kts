@@ -19,16 +19,17 @@ android {
         // Android 17 target-only changes (local network permission, certificate transparency,
         // background audio, widgets, RFCOMM reads) do not touch this Firebase-only app.
         targetSdk = 37
-        versionCode = 9
-        versionName = "Most Latest · Developer Controls"
+        // The release notes name this number ("version code 10"): installed apps compare it at every start.
+        versionCode = 10
+        versionName = "Most Latest · Start Garby"
     }
 
     // The app's persistent release key, supplied from outside the repository: the CI workflow
     // decodes it from repository secrets into GARBY_KEYSTORE_FILE. It is a PKCS12 keystore whose
     // password also opens the key; the key's alias is "garby-release". Every release
-    // must carry this key, or phones cannot update the app in place. Without it the release
-    // build stays unsigned (no key is ever made up for it); only the local benchmark build
-    // below falls back to this machine's debug key, for device checks.
+    // must carry this key, or phones cannot update the app in place. Without it local release and
+    // benchmark builds take this machine's debug key, for device checks only; the workflow fails
+    // instead.
     val garbyKeystore: String? = System.getenv("GARBY_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
     signingConfigs {
         if (garbyKeystore != null) {

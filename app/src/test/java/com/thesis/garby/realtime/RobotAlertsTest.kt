@@ -54,11 +54,11 @@ class RobotAlertsTest {
         feed(status("IDLE"))
         assertEquals("GARBY is on its way", shown(feed(status("OUTBOUND"))).single().title)
         feed(status("AT_DESTINATION"))
-        assertEquals("GARBY is returning to base", shown(feed(status("RETURNING"))).single().title)
+        assertEquals("GARBY is going back to the Base", shown(feed(status("RETURNING"))).single().title)
         feed(status("IDLE"))
         val reverse = shown(feed(status("REVERSING", leg = "Return step 5 of 7: long hallway (way back)"))).single()
         assertEquals(AlertKind.Departed, reverse.kind)
-        assertTrue(reverse.text.contains("to the collection point"))
+        assertTrue(reverse.text.contains("to the Collection area"))
         assertTrue(shown(feed(status("REVERSING", leg = "Return step 5 of 7: long hallway (way back)"))).isEmpty())
     }
 
@@ -67,12 +67,12 @@ class RobotAlertsTest {
         feed(status("OUTBOUND"), RouteArrival(RobotLocation.PointA, now - 60_000))
         now += 1_000
         val atB = shown(feed(status("AT_DESTINATION"), RouteArrival(RobotLocation.PointB, now)))
-        assertEquals(listOf("GARBY reached the collection point"), atB.map { it.title })
+        assertEquals(listOf("GARBY is at the Collection area"), atB.map { it.title })
         assertTrue(shown(feed(status("AT_DESTINATION"), RouteArrival(RobotLocation.PointB, now))).isEmpty())
         feed(status("RETURNING"), RouteArrival(RobotLocation.PointB, now))
         now += 1_000
         val atA = shown(feed(status("IDLE"), RouteArrival(RobotLocation.PointA, now)))
-        assertEquals(listOf("GARBY is back at base"), atA.map { it.title })
+        assertEquals(listOf("GARBY is back at the Base"), atA.map { it.title })
         assertTrue(atA.all { it.kind == AlertKind.Arrived })
     }
 
@@ -82,7 +82,7 @@ class RobotAlertsTest {
         feed(status("REVERSING", leg = "Outbound step 4 of 7: calibration bumps (way back)"))
         val done = shown(feed(status("IDLE"))).single()
         assertEquals(AlertKind.Arrived, done.kind)
-        assertTrue(done.text.contains("back at base"))
+        assertTrue(done.text.contains("back to the Base"))
         // A reverse stopped by the operator has not arrived anywhere.
         feed(status("REVERSING", leg = "Outbound step 2 of 7: straight (way back)"))
         assertTrue(shown(feed(status("IDLE", stopped = true))).none { it.kind == AlertKind.Arrived })
@@ -97,14 +97,13 @@ class RobotAlertsTest {
         assertTrue(shown(hold(held, 10)).isEmpty())
         val blocked = shown(hold(held, 1)).single()
         assertEquals(AlertKind.Blocked, blocked.kind)
-        assertTrue(blocked.text.startsWith("Front clearance blocked (FRONT_BOX)."))
-        assertTrue(blocked.text.contains("Step: Outbound step 3 of 7: left turn."))
+        assertEquals("Something is in front of GARBY.", blocked.text.substringBefore(" GARBY goes on"))
         assertTrue(shown(hold(held, 5)).isEmpty())
         // The release in progress keeps the reason; another reason replaces it.
         assertTrue(shown(hold(held.copy(motionHold = "Confirming clearance"), 2)).isEmpty())
-        assertEquals("Obstacle behind (backing).",
+        assertEquals("Something is behind GARBY.",
             shown(hold(held.copy(motionHold = "Obstacle behind (backing)", routeLeg = ""), 1))
-                .single().text.substringBefore(" GARBY"))
+                .single().text.substringBefore(" GARBY goes on"))
         assertEquals(listOf(AlertKind.Blocked), cleared(feed(status("OUTBOUND"))))
         assertTrue(cleared(feed(status("OUTBOUND"))).isEmpty())
     }

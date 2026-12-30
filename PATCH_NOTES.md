@@ -1,5 +1,43 @@
 # GARBY Mobile App - Patch Notes
 
+## Start Garby, simple tabs, hallway navigation and updates — 2026-12-24 (versionCode 10)
+
+Owner's list of 2026-12-24.
+
+- **Back after a locked phone.** The app stayed on "offline" after the phone had slept. The network state
+  came from one callback that a sleeping phone can miss, the old connection was not opened again at once,
+  and a report listener the server had ended never came back. All three recover by themselves now, and an
+  outage counts only while the app is on screen.
+- **Start page with an update check.** Every start asks the Most Latest release for a newer version,
+  downloads it, compares its SHA-256 digest and signer, and opens Android's installer. The installer file
+  is deleted after the update. Home opens by itself when the check and the sign-in are done. The button is
+  called **Start Garby** (was Connect to Garby).
+- **The sign-in ends every day at 5 in the morning.** The phone's approved ID stays the same. It also stays
+  after **Sign out** now; before, the phone had to be approved again.
+- **Where GARBY is.** Home draws the hallway with GARBY driving along it, the way ahead in blue, metres to
+  go and the time left, by how far the wheels have taken it.
+- **Tabs for janitors:** Home, Status, Map, Help and Developer. Home has the trips, the choices after the
+  red STOP, the bin, the air and power. Status says in one sentence whether GARBY is OK. Help is the guide.
+  The words are plain; technical values moved to Developer.
+- **Developer** has four pages: Live, Tests, Logs and Power. New there: both controllers' firmware, the raw
+  sensor cards and the robot's own words on the Map.
+- **LiDAR on Status.** It said "check" while the Map was fine. With robot software `SIDETILT-20261224` it
+  follows the scans.
+- **Seen on rendered pages and corrected:** "Developer" broke in two in the dock, a stopped trip was marked
+  "Waiting", Home offered a trip while GARBY was silent, the Map said nothing was ahead beside drawn
+  points, and the start page did not fit during a download.
+- Gradle 9.9.4, Kotlin 2.5.0, Compose BOM 2026.12.00, Activity 1.13.1, Fragment 1.9.2, Firebase BoM 35.3.0
+  and newer workflow actions. Lint reports no errors and no warnings; two fonts nothing used are gone.
+
+## ToF map points and steady card widths — 2026-12-04
+
+- The Map draws what GARBY's front sensor mapped while it stood (robot `TOFMAP-20261204`)
+  as cyan squares on the radar and the ToF map, filled for a chair foot or a leg. The legend
+  lists them.
+- Controls cards, their loading placeholders and the columns that reveal them fill the
+  width. They were as wide as their words, and narrowed as the words changed (owner: "the
+  width suddenly goes lower"). The Map legend keeps its rows whatever the ToF state.
+
 ## Frosted glass refresh — 2026-11-22
 
 - The dock and headers use brighter edge reflections over softened crimson marble. A single

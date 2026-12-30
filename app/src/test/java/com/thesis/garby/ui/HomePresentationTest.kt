@@ -1,13 +1,15 @@
 package com.thesis.garby.ui
 
 import com.thesis.garby.realtime.DeviceStatus
+import com.thesis.garby.realtime.OperatorCommand
+import com.thesis.garby.realtime.OperatorCommandStatus
 import com.thesis.garby.realtime.OperatorStatus
-import com.thesis.garby.realtime.RobotActivity
-import com.thesis.garby.realtime.RobotActivityState
 import com.thesis.garby.realtime.RobotLocation
 import com.thesis.garby.realtime.RobotState
 import com.thesis.garby.realtime.RouteStatus
+import com.thesis.garby.realtime.TripPose
 import com.thesis.garby.realtime.parseTripProgress
+import com.thesis.garby.realtime.plainHold
 import com.thesis.garby.realtime.resolveRobotActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,22 +35,67 @@ class HomePresentationTest {
 
     @Test
     fun oneActionForEachPlace() {
-        assertEquals(HomeAction.Go, homeAction(RobotLocation.PointA, emergencyStopped = false))
-        assertEquals(HomeAction.Return, homeAction(RobotLocation.PointB, emergencyStopped = false))
-        assertEquals(HomeAction.Wait, homeAction(RobotLocation.InTransit, emergencyStopped = false))
-        assertEquals(HomeAction.AskSupervisor, homeAction(RobotLocation.Unknown, emergencyStopped = false))
-        // After a shutdown at the Collection area the stop is still on: release it first.
-        assertEquals(HomeAction.Release, homeAction(RobotLocation.PointB, emergencyStopped = true))
+        fun action(place: RobotLocation, stopped: Boolean = false, underway: Boolean = false) =
+            homeAction(place, stopped, underway)
+        assertEquals(HomeAction.Go, action(RobotLocation.PointA))
+        assertEquals(HomeAction.Return, action(RobotLocation.PointB))
+        assertEquals(HomeAction.Wait, action(RobotLocation.InTransit, underway = true))
+        assertEquals(HomeAction.AskSupervisor, action(RobotLocation.Unknown))
+        // Ended half way, GARBY does not arrive: "wait for GARBY" kept people waiting for nothing.
+        assertEquals(HomeAction.AskSupervisor, action(RobotLocation.InTransit))
+        // After a shutdown at the Collection area the stop is still on: that comes first.
+        assertEquals(HomeAction.AfterStop, action(RobotLocation.PointB, stopped = true))
+        assertEquals(HomeAction.AfterStop, action(RobotLocation.InTransit, stopped = true, underway = true))
     }
 
     @Test
-    fun plainWords() {
-        assertEquals("At the Base", homePlaceLabel(RobotLocation.PointA))
-        assertEquals("At the Collection area", homePlaceLabel(RobotLocation.PointB))
-        assertEquals("Returning to Base",
-            homeActivityLabel(RobotActivityState(RobotActivity.Running), RobotState.Returning))
-        assertEquals("Waiting for the way to clear",
-            homeActivityLabel(RobotActivityState(RobotActivity.Blocked), RobotState.Outbound))
+    fun whatToDoNextFitsWhatIsPossible() {
+        fun text(action: HomeAction, state: String = "IDLE", online: Boolean = true, reports: Boolean = true) =
+            nextStepText(action, OperatorStatus(robotState = state), online, reports)
+        assertTrue(text(HomeAction.AskSupervisor, "FAULT").contains("red STOP"))
+        assertTrue(text(HomeAction.AskSupervisor).contains("supervisor"))
+        // Switched off at the Base, Home still said "You can also send it now".
+        for (action in HomeAction.entries) {
+            assertTrue(text(action, reports = false).contains("Switch it on"))
+            assertTrue(text(action, online = false, reports = false).contains("internet"))
+        }
+        assertTrue(text(HomeAction.Go).contains("send it now"))
+    }
+
+    @Test
+    fun theReasonsForWaitingAreInPlainWords() {
+        // Every reason the Pi sends (final_w_serial.py, holds and obstacle_hold_reason).
+        val technical = Regex("LiDAR|MPU|UART|BLE|VL53|sweep|clearance|sonar|scan|path", RegexOption.IGNORE_CASE)
+        for (hold in listOf("LiDAR obstacle", "MPU not ready", "Stale LiDAR data", "Waiting for LiDAR",
+            "Waiting for path data", "Confirming clearance", "BLE link unavailable", "Controller UART unavailable",
+            "Invalid path data", "Path sequence error", "Front distance obstacle",
+            "Chair leg or foot near the path (front distance)",
+            "Looking closely at a low object ahead (front distance)",
+            "Something low is moving near the path (front distance)", "VL53L1X unavailable",
+            "Checking low front clearance", "Motor outputs unavailable", "Turn sweep blocked", "Turn sweep unknown",
+            "Confirming turn clearance", "Obstacle behind (backing)", "Rear clearance unknown",
+            "Confirming rear clearance", "Parking: waiting for two fresh rear-wall scans",
+            "Parking: rear-wall scans do not agree", "Parking: rear alignment needs checking",
+            "Parking: waiting until it is safe behind", "Front clearance blocked (0.62 m)",
+            "Side clearance blocked (LEFT BAND)", "Rear clearance blocked (0.31 m)",
+            "Rear travel clearance blocked (BOX)")) {
+            assertFalse(hold, technical.containsMatchIn(plainHold(hold)))
+        }
+        assertEquals("Something is behind GARBY", plainHold("Obstacle behind (backing)"))
+        assertEquals("Something is in front of GARBY", plainHold("Front clearance blocked (0.62 m)"))
+        assertEquals("Something is too close beside GARBY", plainHold("Side clearance blocked (LEFT BAND)"))
+        assertEquals("Something new", plainHold("Something new"))
+    }
+
+    @Test
+    fun whatBecameOfARequestIsSaidInPlainWords() {
+        fun outcome(action: String, status: OperatorCommandStatus, ageMs: Long = 0L) =
+            homeOutcomeText(OperatorCommand("id", now - ageMs, "op", action, status, null), now)
+        assertEquals("Sending to GARBY…", outcome("CONTINUE", OperatorCommandStatus.Pending))
+        assertTrue(outcome("CONTINUE", OperatorCommandStatus.Pending, 600_000L)!!.startsWith("GARBY did not get it"))
+        assertEquals("Done.", outcome("CONTINUE", OperatorCommandStatus.Accepted))
+        assertTrue(outcome("PI_SHUTDOWN", OperatorCommandStatus.Accepted)!!.contains("Wait 20 seconds"))
+        assertNull(homeOutcomeText(null, now))
     }
 
     private fun report(
@@ -56,12 +103,13 @@ class HomePresentationTest {
         position: Number? = 465,
         reportedAt: Long = now,
         operation: String = "H",
-        movingState: String = "OUTBOUND"
+        movingState: String = "OUTBOUND",
+        step: Int = 2
     ) = OperatorStatus(
         updatedAtMs = now, supported = true, connected = true, robotState = movingState,
         route = RouteStatus(place = RobotLocation.InTransit),
         trip = parseTripProgress(mapOf(
-            "direction" to direction, "step" to 2, "count" to 5, "op" to operation,
+            "direction" to direction, "step" to step, "count" to 5, "op" to operation,
             "current" to true, "position" to position, "reportedAt" to reportedAt
         ))
     )
@@ -72,18 +120,23 @@ class HomePresentationTest {
     }
 
     @Test
-    fun reportedTravelMovesTheMarkerInEachDirection() {
+    fun reportedTravelMovesGarbyInEachDirection() {
         val outbound = presentation(report(position = 465))
+        assertEquals("Going to the Collection area", outbound.title)
+        assertEquals("Straight ahead. Then it turns and parks.", outbound.detail)
         assertTrue(outbound.animate)
-        assertTrue(presentation(report(position = 550)).position!! > outbound.position!!)
+        assertEquals(false, outbound.toBase)
+        assertEquals("24 m to go", outbound.distance)
+        assertEquals("about 1 min", outbound.time)
+        assertTrue(presentation(report(position = 550)).pose!!.along > outbound.pose!!.along)
         val returning = presentation(report(direction = "RF", position = 465, movingState = "RETURNING"))
-        assertEquals(0.535f, returning.position!!, 0.0001f)
-        assertEquals(false, returning.trailFromBase)
-        assertTrue(presentation(report(direction = "RF", position = 550, movingState = "RETURNING"))
-            .position!! < returning.position)
+        assertEquals("Going back to the Base", returning.title)
+        assertEquals(1f - outbound.pose.along, returning.pose!!.along, 0.0001f)
+        assertEquals(true, returning.toBase)
         val reverse = presentation(report(direction = "RB", position = 300, movingState = "REVERSING"))
-        assertEquals("Retracing to the Collection area", reverse.title)
-        assertEquals(0.7f, reverse.position!!, 0.0001f)
+        assertEquals("Going back to the Collection area", reverse.title)
+        assertEquals("Driving back along the hallway.", reverse.detail)
+        assertEquals("13 m to go", reverse.distance)
     }
 
     @Test
@@ -91,47 +144,70 @@ class HomePresentationTest {
         val live = presentation(report())
         val held = presentation(report().copy(motionHold = "LiDAR obstacle"))
         assertEquals(HomeTripState.Held, held.state)
-        assertEquals(live.position, held.position)
+        assertEquals("Something is too close to GARBY.", held.detail)
+        assertEquals("waiting", held.time)
+        assertEquals(live.pose, held.pose)
         assertFalse(held.animate)
         val stale = presentation(report(reportedAt = now - 7_000L))
         assertEquals(HomeTripState.LastReported, stale.state)
-        assertEquals(live.position, stale.position)
+        assertEquals(live.pose, stale.pose)
+        assertEquals("", stale.time)
         assertFalse(stale.animate)
-        assertEquals(stale.state, presentation(report(), online = false).state)
+        val offline = presentation(report(), online = false)
+        assertEquals(stale.state, offline.state)
+        assertEquals("GARBY is not reporting now.", offline.detail)
         val stopped = presentation(report().copy(emergencyStopped = true, robotState = "IDLE"))
-        assertEquals(HomeTripState.Held, stopped.state)
-        assertEquals(live.position, stopped.position)
+        assertEquals(HomeTripState.Stopped, stopped.state)
+        assertEquals("stopped", stopped.time)
+        assertEquals(live.pose, stopped.pose)
         assertFalse(stopped.animate)
+        val ended = presentation(report().copy(robotState = "IDLE"))
+        assertEquals("On the way", ended.title)
+        assertEquals("The trip was ended here.", ended.detail)
     }
 
     @Test
-    fun oldRobotOrInvalidProgressDoesNotInventAMarker() {
+    fun oldRobotOrInvalidProgressDoesNotInventAPlace() {
         for (position in listOf<Number?>(null, -1, 1000, 2.5)) {
-            assertNull(presentation(report(position = position)).position)
+            assertNull(presentation(report(position = position)).pose)
         }
-        assertNull(presentation(report(reportedAt = now + 8_000L)).position)
-        assertNull(presentation(report(direction = "RF")).position)
-        assertNull(presentation(report().copy(trip = null)).position)
+        assertNull(presentation(report(reportedAt = now + 8_000L)).pose)
+        assertNull(presentation(report(direction = "RF")).pose)
+        assertNull(presentation(report().copy(trip = null)).pose)
     }
 
     @Test
-    fun onlyArrivalCompletesTheTrip() {
-        val parking = presentation(report(position = 999, operation = "K"))
-        assertTrue(parking.position!! < 1f)
-        assertTrue(parking.detail.startsWith("Parking"))
-        val waiting = presentation(report().copy(robotState = "IDLE", trip = null))
-        assertNull(waiting.position)
+    fun onlyTheReportedPlaceParksGarby() {
+        val parking = presentation(report(position = 999, operation = "K", step = 4))
+        assertTrue(parking.pose!!.across < 1f)
+        assertEquals("Backing into its place.", parking.detail)
+        assertNull(presentation(report().copy(robotState = "IDLE", trip = null)).pose)
         val arrived = presentation(report().copy(
             robotState = "IDLE", trip = null,
             route = RouteStatus(place = RobotLocation.PointA, placeSource = "RETURN_COMPLETE")
         ))
         assertEquals(HomeTripState.Parked, arrived.state)
-        assertEquals(0f, arrived.position!!, 0f)
-        assertEquals(false, arrived.trailFromBase)
-        val setByHand = presentation(report().copy(
-            robotState = "IDLE", trip = null,
-            route = RouteStatus(place = RobotLocation.PointB, placeSource = "OPERATOR")
-        ))
-        assertNull(setByHand.trailFromBase)
+        assertEquals("At the Base", arrived.title)
+        assertEquals(TripPose.AtBase, arrived.pose)
+        assertNull(arrived.toBase)
+        val away = presentation(report().copy(robotState = "IDLE", trip = null,
+            route = RouteStatus(place = RobotLocation.PointB)), online = false)
+        assertEquals("Last seen at the Collection area", away.title)
+    }
+
+    @Test
+    fun timesAreRoundedLikeNavigation() {
+        assertEquals("about 10 s", aboutTime(3))
+        assertEquals("about 50 s", aboutTime(47))
+        assertEquals("about 1 min", aboutTime(70))
+        assertEquals("about 2 min", aboutTime(100))
+    }
+
+    @Test
+    fun garbysNoseTurnsTheShortWay() {
+        assertEquals(-90f, nearestTurn(0f, -90f), 0.001f)
+        // Backed into the Base its nose points down again: no full turn on the map.
+        assertEquals(-270f, nearestTurn(-270f, 90f), 0.001f)
+        assertEquals(10f, nearestTurn(-10f, 370f), 0.001f)
     }
 }

@@ -110,6 +110,6 @@ class ReturnCommandTest {
             assertFalse("$code fell through to the generic text", text.contains(code))
         }
         assertTrue(describeReturnFailure("new_reason").contains("new_reason"))
-        assertEquals("GARBY reported that the return failed.", describeReturnFailure(null))
+        assertEquals("GARBY could not go back to the Base.", describeReturnFailure(null))
     }
 }

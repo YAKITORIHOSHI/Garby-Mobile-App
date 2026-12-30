@@ -32,9 +32,17 @@ backend. Backend implementation and optional cross-repository contract checks be
 | `devices/garby-bin-01/operator` | The Pi's mirror of its Controls tab: confirmed stop state, what is allowed, sonar, read-only, hold reason, route step, `updatedAt` |
 | `devices/garby-bin-01/commands/operator` | The latest operator request and the Pi's outcome (`claimed`, `accepted`, `failed`, `unconfirmed`, `reason`) |
 | `devices/garby-bin-01/map/frame` | One LiDAR frame (360 distances, markers, zones), only while a phone holds the map lease |
+| `devices/garby-bin-01/map/frontRange` | Stationary VL53L1X sweep for the current lease, with version, session ID, newest bin, report time and `[bin, mm, ageMs]` rows. The optional `profile` object supplies `at`, `bin` and `p` for the 4° readings. |
+| `devices/garby-bin-01/map/frame/frontRange` | Route and idle optical overlay inside the leased LiDAR frame. The optional `p` list gives 15 millimetre values from −70° to +70° in 10° steps alongside the seven-value `mm` field. Zero means no return and −1 means unknown. |
 | `devices/garby-bin-01/operator/route` | Where GARBY is and which route may start (robot software `JANITOR-20261119`): `place` (`POINT_A` Base, `POINT_B` Collection area, `IN_TRANSIT`, `UNKNOWN`), `placeName`, `placeSource`, `placeAt`, `canGo`/`goBlocked`, `canReturn`/`returnBlocked`, `canSetPlace`/`setPlaceBlocked`. Request gating only; absent on older robot software |
-| `devices/garby-bin-01/operator/parts` | The Activity tab's general status: `pi/{lidar,sensors}`, `mcu/{link,sim,mpu,motors,loadCell}`, each `{state: ok\|caution\|fault\|unknown, detail}` (robot software `STATUS-20261119`) |
+| `devices/garby-bin-01/operator/parts` | The parts on the Status tab: `pi/{lidar,sensors}`, `mcu/{link,sim,mpu,motors,loadCell}`, each `{state: ok\|caution\|fault\|unknown, detail}` (robot software `STATUS-20261119`) |
+| `devices/garby-bin-01/operator/{trip,automation,launcher}` | The running trip (`position` 0-999 and, since robot software `SIDETILT-20261224`, `stepsCm`, the length of each route step), why a full bin does or does not start a trip (`alarm`, `waiting`, `scale`), and what the Pi can restart with each controller's firmware (`launcher.boards`) |
 | `devices/garby-bin-01/logs/lines/0..199` | The Pi's newest log lines `{seq, level: I\|W\|E, text}`, only while a phone holds the log lease |
+
+The bin distance record at `sensors/level` may include `noEchoAt`. A value of
+`999` with a fresh `updatedAt` that matches `noEchoAt` is an explicit **No echo**
+report. Measured distances display in centimetres on a 100 cm bar. Older Pi
+records without `noEchoAt` continue to display measured distances and **No data**.
 
 ## What the app writes
 
@@ -44,7 +52,8 @@ backend. Backend implementation and optional cross-repository contract checks be
 | `devices/garby-bin-01/commands/dispose` | One confirmed transaction: `version: 1`, random 32-hex `requestId`, server `requestedAt`, authenticated UID `requestedBy`, `status: pending`; refuses replacing unresolved requests |
 | `devices/garby-bin-01/commands/operator` | One operator action in a transaction: `version: 1`, random 32-hex `requestId`, server `requestedAt`, `requestedBy`, `action`, `status: pending`. It never replaces a request the Pi is still handling, except with an emergency stop |
 | `devices/garby-bin-01/commands/map` | `{leaseAt: server time, by: uid}` every 20 s while the Map tab is open |
-| `devices/garby-bin-01/commands/logs` | `{leaseAt: server time, by: uid}` every 20 s while the Logs tab is open |
+| `devices/garby-bin-01/commands/frontRangeMap` | `{id, by, expiresAt}` for a stationary sweep in Developer. The app renews its 3.5 s lease while the test is active |
+| `devices/garby-bin-01/commands/logs` | `{leaseAt: server time, by: uid}` every 20 s while Developer → Logs is open |
 | `devices/garby-bin-01/fcmInstallationId`, `fcmInstallationIdUpdatedAt` | After sign-in: the Firebase Installation ID used by FCM |
 
 The app no longer writes `APP/fcmToken`, `devices/<id>/fcmToken` or `RASPI/fcmToken` (FCM
@@ -109,8 +118,15 @@ ACK means `accepted`, not arrival; after 15 seconds without confirmation the cla
 
 `commands/logs` follows the map lease's rule (operators only, `leaseAt` = server `now`, `by` =
 caller). `logs` is read-only and readable by operators only: the log can name ports, Bluetooth
-addresses and request IDs. Publish the updated example rules before using the Logs tab; until
+addresses and request IDs. Publish the updated example rules before using Developer → Logs; until
 then the lease is refused and the tab says this phone is not an operator.
+
+## Optical range sweep — 2026-11-30
+
+Merge the `commands/frontRangeMap` and `map/frontRange` rules into the deployed rules. An
+operator can start when the previous lease has expired, extend that operator's own active
+session and remove it when finished. The Pi writes the read-only sweep frames. Verify that
+the parent paths enforce the intended restrictions. [Rules example](firebase/manual-disposal.rules.example.json)
 
 ## Operator control rules — 2026-11-15
 
@@ -136,15 +152,17 @@ direction and speed, then extends a 1.5-second absolute expiry while the arrow i
 rules constrain expiry, keep the session identity and settings fixed, and let the owner clear
 the lease. Publish the updated example rules alongside the matching Pi and controller sources.
 
-2026-11-18 (Danger tab): two more actions, `PI_REBOOT` and `PI_SHUTDOWN` (no extra fields),
+2026-11-18: two more actions, `PI_REBOOT` and `PI_SHUTDOWN` (no extra fields),
 and two more mirror fields written by the Pi: `canPowerPi` and `launcher.bootStart`. Publish
-this file again, or the Danger tab's Reboot / Shut down Raspberry Pi are refused as "not on
+this file again, or **Turn GARBY off**, **Restart GARBY** and the Developer tab's Reboot / Shut down
+Raspberry Pi are refused as "not on
 GARBY's operator list"; the rest of the app keeps working.
 
-To add a phone: open its **Controls** tab → **Developer** (developer password), read "This phone's
-ID" in **Developer access** at the bottom, and add
+To add a phone: open its **Developer** tab (developer password), read "This phone's ID" at the bottom of
+**Live**, and add
 `operators/<that id>: true` in the Firebase console. An anonymous account's ID changes when the
-app is uninstalled or signed out, so it then has to be added again.
+app is uninstalled or its data is cleared, so it then has to be added again. Signing out keeps it since
+version code 10.
 
 These rules were prepared and JSON-checked here. They were **not deployed or tested against the
 live database**. Manual disposal and the return request keep their existing rules, which accept

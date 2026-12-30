@@ -1,11 +1,13 @@
 package com.thesis.garby
 
 import android.Manifest
-import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -31,16 +33,21 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -52,12 +59,15 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.thesis.garby.firestore.AuthState
 import com.thesis.garby.firestore.AuthViewModel
-import com.thesis.garby.notifications.GarbyNotificationHelper
+import com.thesis.garby.network.NetworkConnectivityManager
 import com.thesis.garby.performance.LocalPerformanceProfile
+import com.thesis.garby.realtime.GarbyRealtimeDb
 import com.thesis.garby.realtime.OperatorAction
+import com.thesis.garby.realtime.OperatorDb
 import com.thesis.garby.ui.FloatingDockMetrics
 import com.thesis.garby.ui.GarbyBottomBar
 import com.thesis.garby.ui.GarbyTab
+import com.thesis.garby.ui.HelpScreen
 import com.thesis.garby.ui.LocalFloatingDockInset
 import com.thesis.garby.ui.LocalKeyboardDockInset
 import com.thesis.garby.ui.glass.Backdrop
@@ -66,11 +76,12 @@ import com.thesis.garby.ui.glass.tabEnter
 import com.thesis.garby.ui.glass.tabExit
 import com.thesis.garby.ui.hideSystemBars
 import com.thesis.garby.ui.theme.GarbyTheme
+import com.thesis.garby.update.AppUpdateViewModel
+import com.thesis.garby.update.UpdateState
+import com.thesis.garby.update.installIntent
+import java.io.File
 
 class MainActivity : ComponentActivity() {
-
-    /** Bumped for every launch from a notification, so each tap can trigger sign-in once. */
-    private val notificationOpens = mutableIntStateOf(0)
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -85,14 +96,11 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         window.hideSystemBars()
-        if (savedInstanceState == null) {
-            requestNotificationPermission()
-            handleNotificationIntent(intent)
-        }
+        if (savedInstanceState == null) requestNotificationPermission()
 
         setContent {
             GarbyTheme {
-                GarbyApp(notificationOpens = notificationOpens.intValue)
+                GarbyApp()
             }
         }
     }
@@ -101,20 +109,6 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         // Re-enter immersive mode after Home/resume, permission prompts and modal windows.
         if (hasFocus) window.hideSystemBars()
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleNotificationIntent(intent)
-    }
-
-    private fun handleNotificationIntent(intent: Intent?) {
-        if (intent == null) return
-        val fromNotification = intent.getBooleanExtra(GarbyNotificationHelper.EXTRA_OPEN_DASHBOARD, false) ||
-            intent.getStringExtra(GarbyNotificationHelper.EXTRA_NAVIGATE_TO) == GarbyNotificationHelper.DESTINATION_DASHBOARD ||
-            intent.hasExtra("google.message_id")
-        if (fromNotification) notificationOpens.intValue += 1
     }
 
     private fun requestNotificationPermission() {
@@ -128,52 +122,48 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun GarbyApp(notificationOpens: Int) {
+fun GarbyApp() {
     val reducedEffects = LocalPerformanceProfile.current.reducedEffects
     val authViewModel: AuthViewModel = viewModel()
+    val updateViewModel: AppUpdateViewModel = viewModel()
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
-    val authError by authViewModel.signInError.collectAsStateWithLifecycle()
-    val signingIn by authViewModel.isSigningIn.collectAsStateWithLifecycle()
-
-    LaunchedEffect(notificationOpens) {
-        if (notificationOpens > 0 && authViewModel.authState.value is AuthState.Unauthenticated) {
-            authViewModel.signIn()
-        }
+    val update by updateViewModel.state.collectAsStateWithLifecycle()
+    LifecycleStartEffect(authViewModel) {
+        authViewModel.setOnScreen(true)
+        onStopOrDispose { authViewModel.setOnScreen(false) }
     }
-
     val authenticated = authState is AuthState.Authenticated
+    // Every start goes through the start page: the update check, then the day's login.
+    LaunchedEffect(authenticated) { if (!authenticated || update != UpdateState.Done) updateViewModel.check() }
+    val entered = authenticated && update == UpdateState.Done
+
     if (reducedEffects) {
         // A transition with None still creates AnimatedContent's measurement/subcomposition
         // machinery. The light profile renders a single screen directly.
         Box(Modifier.fillMaxSize()) {
-            GarbyAppContent(authenticated, signingIn, authError, authViewModel)
+            GarbyAppContent(entered, authViewModel, updateViewModel)
         }
         return
     }
 
     AnimatedContent(
-        targetState = authenticated,
+        targetState = entered,
         transitionSpec = {
             // Signing in: the app grows into place while the start screen lets go.
             (fadeIn(tween(320)) + scaleIn(tween(420), initialScale = 0.94f)) togetherWith
                 (fadeOut(tween(200)) + scaleOut(tween(260), targetScale = 1.04f))
         },
         modifier = Modifier.fillMaxSize(),
-        label = "authenticated"
-    ) { connected ->
-        GarbyAppContent(connected, signingIn, authError, authViewModel)
+        label = "entered"
+    ) { open ->
+        GarbyAppContent(open, authViewModel, updateViewModel)
     }
 }
 
 @Composable
-private fun GarbyAppContent(
-    authenticated: Boolean,
-    signingIn: Boolean,
-    authError: String?,
-    authViewModel: AuthViewModel
-) {
-    if (authenticated) {
-        // Activity-scoped across tabs, but created only after sign-in. The Connect screen
+private fun GarbyAppContent(entered: Boolean, authViewModel: AuthViewModel, updateViewModel: AppUpdateViewModel) {
+    if (entered) {
+        // Activity-scoped across tabs, but created only after sign-in. The start page
         // needs neither monitoring state machines nor their coroutine subscriptions.
         val returnViewModel: ReturnViewModel = viewModel()
         val operatorViewModel: OperatorViewModel = viewModel()
@@ -191,12 +181,37 @@ private fun GarbyAppContent(
             onSignOut = authViewModel::signOut
         )
     } else {
+        val authState by authViewModel.authState.collectAsStateWithLifecycle()
+        val signingIn by authViewModel.isSigningIn.collectAsStateWithLifecycle()
+        val authError by authViewModel.signInError.collectAsStateWithLifecycle()
         val internetAvailable by authViewModel.internetAvailable.collectAsStateWithLifecycle()
+        val update by updateViewModel.state.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        fun install(apk: File) {
+            try {
+                context.startActivity(installIntent(context, apk))
+            } catch (error: ActivityNotFoundException) {
+                Log.w("MainActivity", "This phone has no app installer", error)
+                updateViewModel.skip()
+            }
+        }
+        // Android's installer opens by itself once; a turned phone does not open it again.
+        var installerShown by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(update) {
+            (update as? UpdateState.Ready)?.takeIf { !installerShown }?.let {
+                installerShown = true
+                install(it.apk)
+            }
+        }
         StartScreen(
+            loggedIn = authState is AuthState.Authenticated,
             isAuthenticating = signingIn,
             errorMessage = authError,
-            onConnect = authViewModel::signIn,
-            internetAvailable = internetAvailable
+            internetAvailable = internetAvailable,
+            update = update,
+            onStart = authViewModel::signIn,
+            onInstall = ::install,
+            onSkipUpdate = updateViewModel::skip
         )
     }
 }
@@ -211,6 +226,7 @@ private fun GarbyNavHost(
     onSignOut: () -> Unit
 ) {
     val navController = rememberNavController()
+    val context = LocalContext.current
     val reducedEffects = LocalPerformanceProfile.current.reducedEffects
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, operatorViewModel) {
@@ -225,11 +241,40 @@ private fun GarbyNavHost(
     fun tabIndex(route: String?): Int = GarbyTab.fromRoute(route).ordinal * tabOrder
 
     fun open(tab: GarbyTab) {
+        if (navController.currentDestination?.route == tab.route) return
         navController.navigate(tab.route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    fun refresh(tab: GarbyTab) {
+        if (navController.currentDestination?.route != tab.route) return
+        if (!NetworkConnectivityManager.isInternetAvailable.value) {
+            Toast.makeText(context, "This phone is offline", Toast.LENGTH_SHORT).show()
+            return
+        }
+        when (tab) {
+            GarbyTab.Home -> {
+                GarbyRealtimeDb.dashboardRefresh.request()
+                GarbyRealtimeDb.reportRefresh.request()
+                OperatorDb.controlsRefresh.request()
+            }
+            GarbyTab.Status -> {
+                GarbyRealtimeDb.reportRefresh.request()
+                OperatorDb.controlsRefresh.request()
+            }
+            GarbyTab.Map -> operatorViewModel.refreshMap()
+            GarbyTab.Help -> return
+            GarbyTab.Developer -> {
+                GarbyRealtimeDb.dashboardRefresh.request()
+                OperatorDb.controlsRefresh.request()
+                operatorViewModel.refreshMap()
+                operatorViewModel.refreshLogs()
+            }
+        }
+        Toast.makeText(context, "Refreshing ${tab.label}…", Toast.LENGTH_SHORT).show()
     }
 
     // Keyboard closed: screens pad their content by the whole dock and scroll under its glass.
@@ -249,6 +294,7 @@ private fun GarbyNavHost(
                 navController = navController,
                 startDestination = GarbyTab.Home.route,
                 modifier = Modifier.fillMaxSize()
+                    .clipToBounds()
                     .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                 enterTransition = {
                     tabEnter(tabIndex(initialState.destination.route), tabIndex(targetState.destination.route), reducedEffects)
@@ -264,22 +310,21 @@ private fun GarbyNavHost(
                 }
             ) {
                 composable(GarbyTab.Home.route) {
-                    MainDashboard(returnViewModel = returnViewModel,
-                        operatorViewModel = operatorViewModel, onSignOut = onSignOut)
+                    MainDashboard(returnViewModel = returnViewModel, operatorViewModel = operatorViewModel,
+                        onHelp = { open(GarbyTab.Help) }, onSignOut = onSignOut)
+                }
+                composable(GarbyTab.Status.route) {
+                    StatusScreen(viewModel = returnViewModel, operatorViewModel = operatorViewModel)
                 }
                 composable(GarbyTab.Map.route) { MapScreen(viewModel = operatorViewModel) }
-                composable(GarbyTab.Controls.route) { ControlsScreen(viewModel = operatorViewModel) }
-                composable(GarbyTab.Activity.route) {
-                    ReturnScreen(viewModel = returnViewModel, operatorViewModel = operatorViewModel)
-                }
-                composable(GarbyTab.Logs.route) {
-                    LogsScreen(viewModel = operatorViewModel)
-                }
+                composable(GarbyTab.Help.route) { HelpScreen() }
+                composable(GarbyTab.Developer.route) { DeveloperScreen(viewModel = operatorViewModel) }
             }
             FloatingOperatorDock(
                 viewModel = operatorViewModel,
                 selected = selected,
                 onSelect = ::open,
+                onRefresh = ::refresh,
                 metrics = dock,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
@@ -293,10 +338,12 @@ private fun FloatingOperatorDock(
     viewModel: OperatorViewModel,
     selected: GarbyTab,
     onSelect: (GarbyTab) -> Unit,
+    onRefresh: (GarbyTab) -> Unit,
     metrics: FloatingDockMetrics,
     modifier: Modifier = Modifier
 ) {
     val stopState by viewModel.stopState.collectAsStateWithLifecycle()
     GarbyBottomBar(selected = selected, onSelect = onSelect, stopState = stopState,
-        onStop = { viewModel.send(OperatorAction.Estop) }, modifier = modifier, metrics = metrics)
+        onStop = { viewModel.send(OperatorAction.Estop) }, modifier = modifier, metrics = metrics,
+        onRefresh = onRefresh)
 }

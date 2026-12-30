@@ -1,16 +1,16 @@
 [versions]
-# Latest stable releases as of 2026-11-13.
-agp = "9.5.1"
-kotlin = "2.4.21"
+# Latest stable releases as of 2026-12-24.
+agp = "9.5.3"
+kotlin = "2.5.0"
 googleServices = "4.6.0"
 junit = "4.13.2"
 kotlinxCoroutinesPlayServices = "1.11.0"
-activityCompose = "1.13.0"
-composeBom = "2026.09.00"
+activityCompose = "1.13.1"
+composeBom = "2026.12.00"
 navigationCompose = "2.10.2"
-lifecycle = "2.11.0"
-fragment = "1.9.1"
-firebaseBom = "35.2.0"
+lifecycle = "2.11.1"
+fragment = "1.9.2"
+firebaseBom = "35.3.0"
 
 [libraries]
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }

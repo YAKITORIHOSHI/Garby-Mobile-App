@@ -40,9 +40,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -69,9 +68,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.thesis.garby.performance.LocalPerformanceProfile
-import com.thesis.garby.ui.LocalFloatingDockInset
 import com.thesis.garby.ui.LocalKeyboardDockInset
-import com.thesis.garby.ui.NoKeyboardDockInset
 import com.thesis.garby.ui.endAboveKeyboardDock
 import com.thesis.garby.ui.hideSystemBars
 import com.thesis.garby.ui.withFloatingDockInset
@@ -559,28 +556,6 @@ fun GlassDialog(
                 .padding(24.dp)
                 .widthCap()
                 .fillMaxWidth(),
-            content = content
-        )
-    }
-}
-
-/**
- * A whole-screen page over the current tab, for reading (the Home guide, 2026-11-20). The phone's
- * Back or the page's own Close dismisses it; there is no dock under it.
- */
-@Composable
-fun GlassFullScreenDialog(
-    onDismissRequest: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
-        KeepDialogFullScreen()
-        CompositionLocalProvider(
-            LocalFloatingDockInset provides 0.dp,
-            LocalKeyboardDockInset provides NoKeyboardDockInset,
             content = content
         )
     }

@@ -73,6 +73,11 @@ object NetworkConnectivityManager {
                 }
             }
 
+            // Android blocks a sleeping app's network and gives it back without onAvailable.
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                if (network == currentNetwork) _isInternetAvailable.value = !blocked && hasValidatedInternet(manager)
+            }
+
             override fun onUnavailable() {
                 currentNetwork = null
                 _isInternetAvailable.value = false
@@ -96,6 +101,15 @@ object NetworkConnectivityManager {
         }
     }
 
+    /**
+     * Asks Android again and listens afresh. Called when the app comes back on screen and while it
+     * shows "no internet": a frozen app can miss the callback that said the internet is back.
+     */
+    fun refresh(context: Context) = synchronized(lock) {
+        unregister()
+        initialize(context)
+    }
+
     fun isNetworkConnected(): Boolean {
         val manager = connectivityManager ?: return false
         return hasValidatedInternet(manager)
@@ -117,6 +131,11 @@ object NetworkConnectivityManager {
     }
 
     fun cleanup() = synchronized(lock) {
+        unregister()
+        _isInternetAvailable.value = false
+    }
+
+    private fun unregister() {
         val manager = connectivityManager
         val callback = networkCallback
         if (manager != null && callback != null) {
@@ -131,6 +150,5 @@ object NetworkConnectivityManager {
         networkCallback = null
         connectivityManager = null
         isInitialized = false
-        _isInternetAvailable.value = false
     }
 }

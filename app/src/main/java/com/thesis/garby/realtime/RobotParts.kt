@@ -1,7 +1,7 @@
 package com.thesis.garby.realtime
 
 /**
- * The Activity tab's general status (owner, 2026-11-19): RasPi (LiDAR, level and gas sensor)
+ * The Status tab's parts (owner, 2026-11-19): RasPi (LiDAR, level and gas sensor)
  * and MCU (SIM module, MPU, motor drivers, load cell), from the `parts` map of the Pi's operator
  * mirror (robot repository: `RasPi/part_status.py`). The Pi decides each state and its words;
  * the app only shows them. Display only: nothing here is permission to move.
@@ -69,7 +69,7 @@ fun worstLevel(levels: List<HealthLevel>): HealthLevel = when {
     else -> HealthLevel.Ok
 }
 
-/** What the Activity tab's general status shows, recomputed only when it changes. */
+/** What the Status tab shows, recomputed only when it changes. */
 data class GeneralStatus(
     val loaded: Boolean = false,
     /** Whether the Pi has ever written its mirror. */

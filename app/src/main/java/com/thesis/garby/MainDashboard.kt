@@ -2,7 +2,6 @@ package com.thesis.garby
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,44 +10,29 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Scale
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Straighten
-import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -59,11 +43,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -78,47 +61,31 @@ import com.thesis.garby.realtime.DeviceStatus
 import com.thesis.garby.realtime.DeviceStatusUiState
 import com.thesis.garby.realtime.DeviceUiState
 import com.thesis.garby.realtime.DeviceViewModel
-import com.thesis.garby.realtime.disposalBlockReason
-import com.thesis.garby.realtime.disposalMessage
 import com.thesis.garby.realtime.ExecutorThresholds
-import com.thesis.garby.realtime.GasSensor
-import com.thesis.garby.realtime.HealthLevel
-import com.thesis.garby.realtime.LoadLevel
-import com.thesis.garby.realtime.ReturnCommand
-import com.thesis.garby.realtime.ReturnProgress
-import com.thesis.garby.realtime.ReturnStage
-import com.thesis.garby.realtime.ReturnStatus
-import com.thesis.garby.realtime.RobotPresence
-import com.thesis.garby.realtime.RobotState
-import com.thesis.garby.realtime.RobotLocation
 import com.thesis.garby.realtime.OperatorAction
 import com.thesis.garby.realtime.OperatorStatus
+import com.thesis.garby.realtime.RobotLocation
+import com.thesis.garby.realtime.RobotPresence
+import com.thesis.garby.realtime.RobotState
 import com.thesis.garby.realtime.RouteStatus
 import com.thesis.garby.realtime.SensorReading
 import com.thesis.garby.realtime.SensorReadingUiState
 import com.thesis.garby.realtime.Severity
-import com.thesis.garby.realtime.decodeThrottleFlags
-import com.thesis.garby.realtime.gasBand
-import com.thesis.garby.realtime.gasMatchesDangerRule
+import com.thesis.garby.realtime.disposalBlockReason
+import com.thesis.garby.realtime.disposalMessage
+import com.thesis.garby.realtime.isUsableBinDistance
 import com.thesis.garby.realtime.loadLevel
-import com.thesis.garby.realtime.piPowerLevel
-import com.thesis.garby.realtime.piTemperatureLevel
 import com.thesis.garby.realtime.parseTripProgress
 import com.thesis.garby.realtime.resolveRobotActivity
-import com.thesis.garby.ui.SectionIndicator
-import com.thesis.garby.ui.SectionIndicatorKind
-import com.thesis.garby.ui.airSectionIndicator
-import com.thesis.garby.ui.binSectionIndicator
-import com.thesis.garby.ui.formatAgo
-import com.thesis.garby.ui.formatDecimal
+import com.thesis.garby.ui.HallwayMap
 import com.thesis.garby.ui.HomeAction
 import com.thesis.garby.ui.HomeTripState
-import com.thesis.garby.ui.homeAction
-import com.thesis.garby.ui.homePlace
-import com.thesis.garby.ui.homeTrip
+import com.thesis.garby.ui.SectionIndicator
+import com.thesis.garby.ui.airIndicator
+import com.thesis.garby.ui.binIndicator
+import com.thesis.garby.ui.formatAgo
+import com.thesis.garby.ui.formatDecimal
 import com.thesis.garby.ui.formatTimeOfDay
-import com.thesis.garby.ui.glass.BandBar
-import com.thesis.garby.ui.glass.BarBand
 import com.thesis.garby.ui.glass.GlassButton
 import com.thesis.garby.ui.glass.GlassButtonStyle
 import com.thesis.garby.ui.glass.GlassDialog
@@ -130,23 +97,25 @@ import com.thesis.garby.ui.glass.GlassTier
 import com.thesis.garby.ui.glass.GlassTopBar
 import com.thesis.garby.ui.glass.IconOrb
 import com.thesis.garby.ui.glass.LogoBadge
-import com.thesis.garby.ui.glass.RouteTrack
-import com.thesis.garby.ui.glass.SectionHeader
 import com.thesis.garby.ui.glass.ShimmerPanel
 import com.thesis.garby.ui.glass.StatusPill
-import com.thesis.garby.ui.healthColor
-import com.thesis.garby.ui.returnStageUi
-import com.thesis.garby.ui.robotStateUi
+import com.thesis.garby.ui.homeAction
+import com.thesis.garby.ui.homePlace
+import com.thesis.garby.ui.homeRequest
+import com.thesis.garby.ui.homeTrip
+import com.thesis.garby.ui.nextStepText
+import com.thesis.garby.ui.isTrip
+import com.thesis.garby.ui.returnNews
 import com.thesis.garby.ui.severityColor
-import com.thesis.garby.ui.systemSectionIndicator
+import com.thesis.garby.ui.stopChoices
 import com.thesis.garby.ui.theme.GarbyColors
 import com.thesis.garby.ui.theme.GarbyTheme
-import java.util.Locale
 
 @Composable
 fun MainDashboard(
     returnViewModel: ReturnViewModel,
     operatorViewModel: OperatorViewModel,
+    onHelp: () -> Unit,
     onSignOut: () -> Unit,
     deviceViewModel: DeviceViewModel = viewModel()
 ) {
@@ -158,19 +127,18 @@ fun MainDashboard(
     }
     val state by deviceViewModel.uiState.collectAsStateWithLifecycle()
     val summary by returnViewModel.summary.collectAsStateWithLifecycle()
-    val stop by operatorViewModel.homeStopState.collectAsStateWithLifecycle()
+    val controls by operatorViewModel.homeControls.collectAsStateWithLifecycle()
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
 
     DashboardContent(
         state = state,
         summary = summary,
+        controls = controls,
         onSignOut = { confirmSignOut = true },
+        onHelp = onHelp,
         onManualDisposal = deviceViewModel::requestDisposal,
-        onDismissDisposalNotice = deviceViewModel::clearDisposalNotice,
         onReturn = returnViewModel::requestReturn,
-        onDismissReturnNotice = returnViewModel::clearNotice,
-        onReleaseStop = { operatorViewModel.send(OperatorAction.Release) },
-        stop = stop
+        onRequest = operatorViewModel::send
     )
 
     if (confirmSignOut) {
@@ -184,26 +152,29 @@ fun MainDashboard(
     }
 }
 
+/**
+ * Everything a janitor does, in one place (owner, 2026-12-24): where GARBY is, what to do next,
+ * the bin, the air and switching GARBY off. The technical side is on the Developer tab.
+ */
 @Composable
 fun DashboardContent(
     state: DeviceUiState,
     summary: ReturnSummary,
     onSignOut: () -> Unit,
+    controls: HomeControls = HomeControls(),
+    onHelp: () -> Unit = {},
     onManualDisposal: () -> Unit = {},
-    onDismissDisposalNotice: () -> Unit = {},
     onReturn: () -> Unit = {},
-    onDismissReturnNotice: () -> Unit = {},
-    onReleaseStop: () -> Unit = {},
-    stop: HomeStopState = HomeStopState()
+    onRequest: (OperatorAction) -> Unit = {}
 ) {
     var confirming by rememberSaveable { mutableStateOf<HomeAction?>(null) }
+    var asking by rememberSaveable { mutableStateOf<OperatorAction?>(null) }
     val disposalBlocked = disposalBlockReason(state.device.status, state.cloudConnected,
         state.internetAvailable, state.disposal, state.nowMs, state.operator, state.operatorLoaded)
-    val place = homePlace(state.device.status, state.operator)
-    val action = homeAction(place, state.operator?.emergencyStopped == true)
-    val robotState = state.device.status?.robotState
-    val systemTiles = healthTiles(state)
-    val (subtitle, subtitleColor) = cloudSubtitle(state)
+    val action = homeAction(homePlace(state.device.status, state.operator),
+        emergencyStopped = state.operator?.emergencyStopped == true,
+        underway = (RobotState.fromWire(state.operator?.robotState) ?: state.device.status?.robotState).isTrip)
+    val (subtitle, subtitleColor) = onlineSubtitle(state)
     GlassScaffold(
         topBar = {
             GlassTopBar(
@@ -225,8 +196,9 @@ fun DashboardContent(
     ) { padding ->
         val layoutDirection = LocalLayoutDirection.current
         val cardScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        // One column on a phone, two on a tablet or a phone on its side.
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 168.dp * cardScale),
+            columns = GridCells.Adaptive(minSize = 320.dp * cardScale),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = padding.calculateStartPadding(layoutDirection) + 16.dp,
@@ -240,57 +212,14 @@ fun DashboardContent(
             connectivityIssue(state)?.let { issue ->
                 fullWidth("connectivity") { ConnectivityBanner(issue) }
             }
-            fullWidth("hero") {
-                RobotHeroCard(state, summary)
+            fullWidth("trip") { TripCard(state) }
+            fullWidth("next") {
+                NextStepCard(action, state, summary, disposalBlocked, controls,
+                    onTrip = { confirming = action }, onRequest = { asking = it }, onHelp = onHelp)
             }
-            fullWidth("main-action") {
-                HomeActionCard(action, state, summary, disposalBlocked, stop,
-                    onStart = { confirming = HomeAction.Go },
-                    onReturn = { confirming = HomeAction.Return },
-                    onRelease = { confirming = HomeAction.Release },
-                    onDismissNotice = onDismissDisposalNotice,
-                    onDismissReturnNotice = onDismissReturnNotice)
-            }
-
-            fullWidth("bin-header", contentType = "section-header") {
-                SectionHeader(
-                    title = "Bin",
-                    icon = Icons.Rounded.DeleteOutline,
-                    accent = GarbyColors.Rose,
-                    caption = "Check the bin before sending GARBY",
-                    trailing = { SectionStatus(binSectionIndicator(state)) }
-                )
-            }
-            item(key = "weight", contentType = "weight") { WeightCard(state.weight, robotState, state.nowMs) }
-            item(key = "level", contentType = "bin-distance") { BinDistanceCard(state.level, state.nowMs) }
-
-            fullWidth("air-header", contentType = "section-header") {
-                SectionHeader(
-                    title = "Air",
-                    icon = Icons.Rounded.Air,
-                    accent = GarbyColors.Info,
-                    caption = "Air readings around GARBY",
-                    trailing = { SectionStatus(airSectionIndicator(state)) }
-                )
-            }
-            item(key = "mq135", contentType = "gas") { GasCard(GasSensor.Mq135, state.mq135, state.nowMs) }
-            item(key = "mq137", contentType = "gas") { GasCard(GasSensor.Mq137, state.mq137, state.nowMs) }
-            item(key = "mq4", contentType = "gas") { GasCard(GasSensor.Mq4, state.mq4, state.nowMs) }
-            item(key = "gas-rule", contentType = "gas-rule") { GasRuleCard(state) }
-
-            fullWidth("system-header", contentType = "section-header") {
-                SectionHeader(
-                    title = "System details",
-                    icon = Icons.Rounded.Tune,
-                    accent = GarbyColors.Neutral,
-                    caption = "For the supervisor · Connections and robot health",
-                    trailing = { SectionStatus(systemSectionIndicator(systemTiles.map { it.level })) }
-                )
-            }
-            systemTiles.forEach { tile ->
-                item(key = "health-${tile.title}", contentType = "health") { HealthTile(tile) }
-            }
-
+            item(key = "bin", contentType = "bin") { BinCard(state) }
+            item(key = "air", contentType = "air") { AirCard(airIndicator(state)) }
+            item(key = "power", contentType = "power") { PowerCard(controls) { asking = it } }
             fullWidth("footer") { Footer() }
         }
     }
@@ -321,19 +250,18 @@ fun DashboardContent(
             },
             onDismiss = onDismiss
         )
-        HomeAction.Release -> HomeConfirmDialog("Release the stop?",
-            "This ends the interrupted trip. GARBY stays where it is and waits for you to choose a new trip. " +
-                "To finish the interrupted trip or go back to its start, use Continue or Reverse on Controls.",
-            "Release stop",
-            enabled = action == HomeAction.Release && stop.blockedReason == null,
-            blockedReason = stop.blockedReason,
-            onConfirm = {
-                confirming = null
-                onReleaseStop()
-            },
-            onDismiss = onDismiss
-        )
         else -> Unit
+    }
+    asking?.let { request ->
+        val words = homeRequest(request, endsTrip = stopChoices(state.operator).size > 1)
+        val blocked = controls.blocked[request]
+        HomeConfirmDialog(words.title, words.body, words.button, enabled = blocked == null, blockedReason = blocked,
+            onConfirm = {
+                asking = null
+                onRequest(request)
+            },
+            onDismiss = { asking = null }
+        )
     }
 }
 
@@ -368,103 +296,91 @@ private fun HomeConfirmDialog(
 }
 
 @Composable
-private fun HomeActionCard(
+private fun NextStepCard(
     action: HomeAction,
     state: DeviceUiState,
     summary: ReturnSummary,
     disposalBlocked: String?,
-    stop: HomeStopState,
-    onStart: () -> Unit,
-    onReturn: () -> Unit,
-    onRelease: () -> Unit,
-    onDismissNotice: () -> Unit,
-    onDismissReturnNotice: () -> Unit
+    controls: HomeControls,
+    onTrip: () -> Unit,
+    onRequest: (OperatorAction) -> Unit,
+    onHelp: () -> Unit
 ) {
+    val operator = state.operator
+    val choices = stopChoices(operator)
     GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         Text("What to do next", style = MaterialTheme.typography.titleLarge,
             color = GarbyColors.TextPrimary, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(6.dp))
-        val (label, note) = when (action) {
-            HomeAction.Go -> "Go to the Collection area" to "Ready to empty the bin? Check its way is clear, then send GARBY."
-            HomeAction.Return -> "Return to Base" to "After changing the bag, close the bin and send GARBY back."
-            HomeAction.Release -> "Release stop" to "GARBY will stay stopped after release. Continue and Reverse to start are on Controls."
-            HomeAction.Wait -> "" to "Wait for GARBY to arrive. It may pause while its way is blocked."
-            HomeAction.AskSupervisor -> "" to "Ask the supervisor to check where GARBY is before choosing a trip."
+        Text(
+            nextStepText(action, operator,
+                phoneOnline = state.internetAvailable && state.connection !is ConnectionState.Disconnected,
+                // Before the first report nothing is known to be wrong.
+                garbyReports = state.device.status == null || state.presence == RobotPresence.Live),
+            style = MaterialTheme.typography.bodyLarge, color = GarbyColors.TextSecondary, minLines = 2
+        )
+        // One line of news under the buttons keeps its place, so the card does not jump (2026-11-20).
+        val news = when (action) {
+            HomeAction.Go -> {
+                TripButton("Go to the Collection area", disposalBlocked == null, state.disposal.submitting, onTrip)
+                disposalBlocked ?: state.disposal.notice ?: disposalMessage(
+                    state.disposal.command?.takeIf { state.nowMs - it.requestedAtMs < 120_000L }, state.nowMs)
+            }
+            HomeAction.Return -> {
+                TripButton("Return to Base", summary.canSend, summary.submitting, onTrip)
+                HomeButton("How to change the bag", onHelp, icon = Icons.AutoMirrored.Rounded.HelpOutline)
+                returnNews(summary, state.nowMs)
+            }
+            HomeAction.AfterStop -> {
+                choices.forEachIndexed { index, choice ->
+                    if (index == 0) TripButton(homeRequest(choice, choices.size > 1).button,
+                        controls.blocked[choice] == null, controls.sending == choice) { onRequest(choice) }
+                    else HomeButton(homeRequest(choice, choices.size > 1).button, { onRequest(choice) },
+                        enabled = controls.blocked[choice] == null, loading = controls.sending == choice)
+                }
+                if (homePlace(state.device.status, operator) == RobotLocation.PointB) {
+                    HomeButton("How to change the bag", onHelp, icon = Icons.AutoMirrored.Rounded.HelpOutline)
+                }
+                controls.outcome?.takeIf { controls.last in choices } ?: choices.firstNotNullOfOrNull { controls.blocked[it] }
+            }
+            HomeAction.Wait, HomeAction.AskSupervisor -> return@GlassPanel
         }
-        Text(note, style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextSecondary)
-        val blocked = when (action) {
-            HomeAction.Go -> disposalBlocked
-            HomeAction.Return -> summary.blockedReason
-            HomeAction.Release -> stop.blockedReason
-            else -> null
-        }
-        if (label.isNotEmpty()) {
-            GlassButton(label, onClick = when (action) {
-                HomeAction.Go -> onStart
-                HomeAction.Return -> onReturn
-                else -> onRelease
-            }, enabled = blocked == null && (action != HomeAction.Return || summary.canSend),
-                loading = when (action) {
-                    HomeAction.Go -> state.disposal.submitting
-                    HomeAction.Return -> summary.submitting
-                    else -> stop.sending
-                }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-        }
-        // The reason and the latest request keep their own fixed lines (owner, 2026-11-20), so
-        // the card does not grow and shrink while a request goes through.
-        if (label.isNotEmpty()) Text(blocked.orEmpty(), style = MaterialTheme.typography.bodyMedium,
-            color = GarbyColors.Caution, minLines = 2, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp))
-        val message = if (state.disposal.submitting || state.disposal.notice != null) null
-            else disposalMessage(state.disposal.command, state.nowMs)
-        if (action == HomeAction.Go) Text(message?.let { "Latest request: $it" }.orEmpty(),
-            style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary,
-            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        state.disposal.notice?.let { notice ->
-            Text(notice, style = MaterialTheme.typography.bodySmall, color = GarbyColors.Caution,
-                modifier = Modifier.padding(top = 8.dp))
-            GlassButton("Dismiss message", onClick = onDismissNotice,
-                style = GlassButtonStyle.Secondary, modifier = Modifier.fillMaxWidth())
-        }
-        summary.notice?.let { notice ->
-            Text(when (notice) {
-                is ReturnNotice.NotSent -> notice.message
-                is ReturnNotice.Unconfirmed -> notice.message
-            }, style = MaterialTheme.typography.bodyMedium, color = GarbyColors.Caution)
-            GlassButton("Dismiss message", onClick = onDismissReturnNotice,
-                style = GlassButtonStyle.Secondary, modifier = Modifier.fillMaxWidth())
-        }
-        if (action == HomeAction.Release) Text(stop.outcome.orEmpty(), style = MaterialTheme.typography.bodyMedium,
-            color = GarbyColors.Caution, minLines = 2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        News(news)
     }
+}
+
+/** What stands in the way, or what became of the last request: always the same two lines. */
+@Composable
+private fun News(text: String?) {
+    Text(text.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = GarbyColors.Caution,
+        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite })
+}
+
+@Composable
+private fun TripButton(text: String, enabled: Boolean, loading: Boolean, onClick: () -> Unit) {
+    GlassButton(text, onClick = onClick, enabled = enabled, loading = loading,
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
+}
+
+@Composable
+private fun HomeButton(
+    text: String, onClick: () -> Unit, enabled: Boolean = true, loading: Boolean = false, icon: ImageVector? = null
+) {
+    GlassButton(text, onClick = onClick, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), style = GlassButtonStyle.Secondary,
+        enabled = enabled, loading = loading, icon = icon)
 }
 
 private fun LazyGridScope.fullWidth(key: String, contentType: String = key, content: @Composable () -> Unit) {
     item(key = key, contentType = contentType, span = { GridItemSpan(maxLineSpan) }) { content() }
 }
 
-@Composable
-private fun SectionStatus(indicator: SectionIndicator) {
-    val color = indicator.severity?.let(::severityColor) ?: GarbyColors.Neutral
-    val icon = when (indicator.severity) {
-        Severity.Normal -> Icons.Rounded.CheckCircle
-        Severity.Elevated -> Icons.Rounded.Info
-        Severity.High, Severity.Danger -> Icons.Rounded.Warning
-        null -> when (indicator.kind) {
-            SectionIndicatorKind.Loading -> Icons.Rounded.HourglassTop
-            SectionIndicatorKind.Stale -> Icons.Rounded.Schedule
-            SectionIndicatorKind.Unavailable -> Icons.Rounded.ErrorOutline
-            SectionIndicatorKind.Summary -> Icons.Rounded.Info
-        }
-    }
-    StatusPill(indicator.label, color, icon = icon)
-}
-
-private fun cloudSubtitle(state: DeviceUiState): Pair<String, Color> = when {
-    !state.internetAvailable -> "Phone offline" to GarbyColors.Danger
-    state.connection is ConnectionState.Connected -> "Cloud connected" to GarbyColors.Ok
-    state.connection is ConnectionState.Reconnecting -> "Connecting to the cloud…" to GarbyColors.Caution
-    else -> "Cloud unavailable" to GarbyColors.Danger
+private fun onlineSubtitle(state: DeviceUiState): Pair<String, Color> = when {
+    !state.internetAvailable -> "This phone is offline" to GarbyColors.Danger
+    state.connection is ConnectionState.Reconnecting -> "Connecting…" to GarbyColors.Caution
+    state.connection !is ConnectionState.Connected -> "No connection" to GarbyColors.Danger
+    state.presence == RobotPresence.Live -> "GARBY is online" to GarbyColors.Ok
+    else -> "GARBY is offline" to GarbyColors.Danger
 }
 
 private data class ConnectivityIssue(
@@ -478,13 +394,13 @@ private fun connectivityIssue(state: DeviceUiState): ConnectivityIssue? = when {
     !state.internetAvailable -> ConnectivityIssue(
         Icons.Rounded.WifiOff,
         "This phone is offline",
-        "Everything below is the last data received and is marked stale.",
+        "What you see here is the last information it got.",
         GarbyColors.Danger
     )
     state.connection is ConnectionState.Disconnected -> ConnectivityIssue(
         Icons.Rounded.CloudOff,
-        "Cloud connection failed",
-        "Could not reach GARBY online. Check the internet connection, then reopen the app.",
+        "No connection to GARBY",
+        "The app keeps trying by itself. Check the internet if this stays.",
         GarbyColors.Danger
     )
     else -> null
@@ -508,31 +424,24 @@ private fun ConnectivityBanner(issue: ConnectivityIssue) {
     }
 }
 
+/** GARBY on its hallway, with what it is doing, the way left and about how long it takes. */
 @Composable
-private fun RobotHeroCard(
-    state: DeviceUiState,
-    summary: ReturnSummary
-) {
-    val device = state.device
-    if (device.isLoading && device.status == null) {
-        ShimmerPanel(label = "Loading robot status", modifier = Modifier.fillMaxWidth())
+private fun TripCard(state: DeviceUiState) {
+    val status = state.device.status
+    if (state.device.isLoading && status == null) {
+        ShimmerPanel(label = "Loading where GARBY is", modifier = Modifier.fillMaxWidth())
         return
     }
-    val status = device.status
-    val presence = state.presence
     val online = state.internetAvailable && state.cloudConnected
-    val robotState = RobotState.fromWire(state.operator?.robotState) ?: status?.robotState
-    val ui = robotStateUi(robotState, status?.isReadyToReturn, status?.location)
     val activity = resolveRobotActivity(state.operator, state.operatorLoaded, state.nowMs,
         state.internetAvailable, state.cloudConnected)
     val trip = homeTrip(status, state.operator, activity, state.nowMs, online)
-    val positionAt = state.operator?.trip?.reportedAtMs?.takeIf { it > 0L && it <= state.nowMs + 5_000L }
     val accent = when (trip.state) {
         HomeTripState.Live, HomeTripState.Parked -> GarbyColors.Ok
         HomeTripState.Held -> GarbyColors.Caution
+        HomeTripState.Stopped -> GarbyColors.Danger
         HomeTripState.LastReported, HomeTripState.Waiting -> GarbyColors.Neutral
     }
-
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = GlassShapes.Hero,
@@ -540,50 +449,33 @@ private fun RobotHeroCard(
         contentPadding = PaddingValues(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconOrb(ui.icon, accent, size = 44.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Trip tracker", style = MaterialTheme.typography.titleSmall, color = GarbyColors.TextPrimary,
-                    modifier = Modifier.semantics { heading() })
-                Text(
-                    text = if (positionAt != null && trip.position != null &&
-                        trip.state != HomeTripState.Parked) {
-                        "Position updated ${formatAgo(state.nowMs - positionAt)}"
-                    } else {
-                        presenceDetail(presence, status, state.nowMs)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = GarbyColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            when (trip.state) {
-                HomeTripState.Live -> StatusPill("Live", GarbyColors.Ok)
-                HomeTripState.Held -> StatusPill("Paused", GarbyColors.Caution)
-                HomeTripState.LastReported -> if (presence == RobotPresence.Live && online) {
-                    StatusPill("Last known", GarbyColors.Caution)
-                } else {
-                    PresencePill(presence, online)
-                }
-                HomeTripState.Waiting -> if (robotState == RobotState.Outbound ||
-                    robotState == RobotState.Returning || robotState == RobotState.Reversing) {
-                    StatusPill("Awaiting position", GarbyColors.Neutral)
-                } else {
-                    PresencePill(presence, online)
-                }
-                HomeTripState.Parked -> PresencePill(presence, online)
+            Text(
+                lastReport(state), style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+            when {
+                trip.state == HomeTripState.Live && trip.animate -> StatusPill("Driving", GarbyColors.Ok)
+                trip.state == HomeTripState.Live -> StatusPill("Turning", GarbyColors.Ok)
+                trip.state == HomeTripState.Held -> StatusPill("Waiting", GarbyColors.Caution)
+                trip.state == HomeTripState.Stopped -> StatusPill("Stopped", GarbyColors.Danger)
+                trip.state == HomeTripState.Parked -> StatusPill("Parked", GarbyColors.Ok)
+                state.presence == RobotPresence.Live && online -> StatusPill("Last place", GarbyColors.Neutral)
+                else -> StatusPill("Offline", GarbyColors.Danger)
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             trip.title, style = MaterialTheme.typography.headlineSmall, color = GarbyColors.TextPrimary,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            modifier = Modifier.semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            }
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            trip.detail, style = MaterialTheme.typography.bodyMedium,
-            color = if (trip.state == HomeTripState.Held) GarbyColors.Caution else GarbyColors.TextSecondary,
+            trip.detail, style = MaterialTheme.typography.bodyLarge,
+            color = if (trip.state == HomeTripState.Held || trip.state == HomeTripState.Stopped) GarbyColors.Caution
+                else GarbyColors.TextSecondary,
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(12.dp))
@@ -591,437 +483,108 @@ private fun RobotHeroCard(
             modifier = Modifier.fillMaxWidth(), tier = GlassTier.Clear, shape = GlassShapes.Inner,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            RouteTrack(
-                position = trip.position,
-                trailFromBase = trip.trailFromBase,
-                accent = accent,
-                animate = trip.animate
-            )
+            HallwayMap(trip.pose, trip.toBase, accent, driving = trip.animate)
         }
-        summary.progress?.let { progress ->
-            Spacer(Modifier.height(16.dp))
-            ReturnRequestLine(progress, state.nowMs)
+        Spacer(Modifier.height(12.dp))
+        val arrived = status?.lastArrival?.takeIf {
+            trip.state == HomeTripState.Parked && it.confirmedAtMs > 0L && it.point == homePlace(status, state.operator)
+        }
+        val locale = LocalConfiguration.current.locales[0]
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (arrived != null) "Arrived" else trip.distance, style = MaterialTheme.typography.titleLarge,
+                color = GarbyColors.TextPrimary, modifier = Modifier.weight(1f))
+            Text(arrived?.let { formatTimeOfDay(it.confirmedAtMs, state.nowMs, locale) } ?: trip.time,
+                style = MaterialTheme.typography.titleLarge, color = accent)
         }
     }
 }
 
-private fun presenceDetail(presence: RobotPresence, status: DeviceStatus?, nowMs: Long): String {
-    val lastSeen = status?.lastSeenMs ?: 0L
-    return when (presence) {
-        RobotPresence.Live -> "Updated ${formatAgo(nowMs - lastSeen)}"
-        RobotPresence.Stale -> "Last report ${formatAgo(nowMs - lastSeen)}"
-        RobotPresence.NeverSeen -> "Never reported"
+private fun lastReport(state: DeviceUiState): String {
+    val seen = state.device.status?.lastSeenMs ?: 0L
+    return if (seen > 0L) "Reported ${formatAgo(state.nowMs - seen)}" else "GARBY has not reported yet"
+}
+
+/** The head of a card: its symbol, its name and, in large letters, how it is. */
+@Composable
+private fun CardHead(icon: ImageVector, name: String, indicator: SectionIndicator) {
+    val color = indicator.severity?.let(::severityColor) ?: GarbyColors.Neutral
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconOrb(icon, color, size = 44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.labelLarge, color = GarbyColors.TextSecondary,
+                modifier = Modifier.semantics { heading() })
+            Text(indicator.label, style = MaterialTheme.typography.titleLarge, color = color)
+        }
     }
 }
 
 @Composable
-private fun PresencePill(presence: RobotPresence, cloudConnected: Boolean) {
-    when {
-        presence == RobotPresence.Live && cloudConnected -> StatusPill("Live", GarbyColors.Ok)
-        presence == RobotPresence.Live -> StatusPill("Cached", GarbyColors.Caution)
-        presence == RobotPresence.Stale -> StatusPill("Offline", GarbyColors.Danger)
-        else -> StatusPill("No data", GarbyColors.Neutral)
-    }
-}
-
-@Composable
-private fun ReturnRequestLine(progress: ReturnProgress, nowMs: Long) {
-    val stage = returnStageUi(progress.stage)
+private fun BinCard(state: DeviceUiState) {
     val locale = LocalConfiguration.current.locales[0]
-    val time = formatTimeOfDay(progress.command.requestedAtMs, nowMs, locale)
-    GlassPanel(
-        tier = GlassTier.Clear,
-        shape = GlassShapes.Inner,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardReturn,
-                contentDescription = null,
-                tint = GarbyColors.TextSecondary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "Return request",
-                style = MaterialTheme.typography.labelMedium,
-                color = GarbyColors.TextPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            StatusPill(stage.label, stage.color)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Sent $time" + if (progress.ownRequest) " from this phone" else "",
-            style = MaterialTheme.typography.bodySmall,
-            color = GarbyColors.TextMuted
-        )
-    }
-}
-
-/** Shared frame of the half-width metric cards, so rows line up. */
-@Composable
-private fun MetricCard(
-    icon: ImageVector,
-    title: String,
-    accent: Color,
-    pill: @Composable () -> Unit,
-    footnote: String,
-    updated: String? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    GlassPanel(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = METRIC_CARD_MIN_HEIGHT),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                IconOrb(icon, accent, size = 28.dp)
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = GarbyColors.TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            content()
-            Spacer(Modifier.height(12.dp))
-            pill()
-        }
-        Column(Modifier.padding(top = 10.dp)) {
-            Text(
-                text = footnote,
-                style = MaterialTheme.typography.bodySmall,
-                color = GarbyColors.TextMuted,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (updated != null) {
-                Text(
-                    text = updated,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = GarbyColors.TextSecondary,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-        }
-    }
-}
-
-private val METRIC_CARD_MIN_HEIGHT = 264.dp
-
-@Composable
-private fun ValueLine(value: String, unit: String) {
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(value, style = MaterialTheme.typography.headlineMedium, color = GarbyColors.TextPrimary)
-        Spacer(Modifier.width(4.dp))
-        Text(
-            unit,
-            style = MaterialTheme.typography.labelLarge,
-            color = GarbyColors.TextSecondary,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
-    }
-}
-
-/** Loading, missing or sentinel readings, with the same footprint as a live card. */
-@Composable
-private fun UnavailableCard(icon: ImageVector, title: String, message: String) {
-    MetricCard(
-        icon = icon,
-        title = title,
-        accent = GarbyColors.Neutral,
-        pill = { StatusPill("No data", GarbyColors.Neutral, icon = Icons.Rounded.ErrorOutline) },
-        footnote = message
-    ) {
-        Text("—", style = MaterialTheme.typography.headlineMedium, color = GarbyColors.TextMuted)
-    }
-}
-
-private fun updatedText(reading: SensorReading, nowMs: Long): String =
-    if (reading.updatedAtMs > 0L) "Updated ${formatAgo(nowMs - reading.updatedAtMs)}" else "No timestamp"
-
-@Composable
-private fun WeightCard(state: SensorReadingUiState, robotState: RobotState?, nowMs: Long) {
-    val reading = state.reading
-    val title = "Bin weight"
-    when {
-        state.isLoading -> ShimmerPanel(label = "Loading bin weight", modifier = Modifier.heightIn(min = METRIC_CARD_MIN_HEIGHT))
-        reading == null -> UnavailableCard(Icons.Rounded.Scale, title, state.error ?: "No weight reported yet.")
-        reading.value < 0f -> UnavailableCard(
-            Icons.Rounded.Scale,
-            title,
-            "The load cell is not ready (not tared yet, or its readings are invalid)."
-        )
-        else -> {
-            val locale = LocalConfiguration.current.locales[0]
-            val level = loadLevel(reading.value)
-            val (label, color) = when (level) {
-                LoadLevel.Light, null -> "Light" to GarbyColors.Ok
-                LoadLevel.Filling -> "Filling up" to GarbyColors.Caution
-                LoadLevel.AtTrigger -> "Full" to GarbyColors.Danger
-                LoadLevel.OutOfRange -> "Out of range" to GarbyColors.Danger
-            }
-            val idle = robotState == null || robotState == RobotState.Idle
-            MetricCard(
-                icon = Icons.Rounded.Scale,
-                title = title,
-                accent = if (state.isStale) GarbyColors.Neutral else color,
-                pill = { FreshnessPill(state.isStale, label, color) },
-                footnote = if (idle || !state.isStale) {
-                    "Starts a run at ${formatDecimal(ExecutorThresholds.LOAD_TRIGGER_KG, 1, locale)} kg."
-                } else {
-                    "Reported only while GARBY is idle at base."
-                },
-                updated = updatedText(reading, nowMs)
-            ) {
-                ValueLine(formatDecimal(reading.value, 2, locale), "kg")
-                Spacer(Modifier.height(10.dp))
-                BandBar(
-                    value = reading.value,
-                    maxValue = ExecutorThresholds.LOAD_TRIGGER_KG * 1.25f,
-                    bands = listOf(
-                        BarBand(ExecutorThresholds.LOAD_CAUTION_KG, GarbyColors.Ok),
-                        BarBand(ExecutorThresholds.LOAD_TRIGGER_KG, GarbyColors.Caution),
-                        BarBand(ExecutorThresholds.LOAD_TRIGGER_KG * 1.25f, GarbyColors.Danger)
-                    )
-                )
-            }
+    GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
+        CardHead(Icons.Rounded.DeleteOutline, "Bin", binIndicator(state))
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BinValue("Room above the trash",
+                state.level.reading?.takeIf { !it.noEcho && isUsableBinDistance(it.value) }
+                    ?.let { "${formatDecimal(it.value, 0, locale)} cm" },
+                "Full at ${formatDecimal(ExecutorThresholds.BIN_FULL_DISTANCE_CM, 0, locale)} cm or less",
+                Modifier.weight(1f))
+            BinValue("Weight",
+                state.weight.reading?.takeIf { loadLevel(it.value) != null }
+                    ?.let { "${formatDecimal(it.value, 1, locale)} kg" },
+                "Full at ${formatDecimal(ExecutorThresholds.LOAD_TRIGGER_KG, 0, locale)} kg or more",
+                Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun BinDistanceCard(state: SensorReadingUiState, nowMs: Long) {
-    val reading = state.reading
-    val title = "Bin distance"
-    when {
-        state.isLoading -> ShimmerPanel(label = "Loading bin distance", modifier = Modifier.heightIn(min = METRIC_CARD_MIN_HEIGHT))
-        reading == null -> UnavailableCard(Icons.Rounded.Straighten, title, state.error ?: "No bin reading yet.")
-        reading.value >= 999f -> UnavailableCard(
-            Icons.Rounded.Straighten,
-            title,
-            "The bin's ultrasonic sensor is offline."
-        )
-        else -> {
-            val locale = LocalConfiguration.current.locales[0]
-            MetricCard(
-                icon = Icons.Rounded.Straighten,
-                title = title,
-                accent = if (state.isStale) GarbyColors.Neutral else GarbyColors.Info,
-                pill = { FreshnessPill(state.isStale, "Live", GarbyColors.Info) },
-                footnote = "Ultrasonic reading from the bin sensor board.",
-                updated = updatedText(reading, nowMs)
-            ) {
-                ValueLine(formatDecimal(reading.value, 1, locale), reading.unit.ifBlank { "cm" })
-                Spacer(Modifier.height(10.dp))
-                BandBar(
-                    value = reading.value,
-                    maxValue = 300f,
-                    bands = listOf(BarBand(300f, GarbyColors.Info))
-                )
-            }
-        }
-    }
-}
-
-private const val GAS_SCALE_PPM = 1_000f
-
-@Composable
-private fun GasCard(sensor: GasSensor, state: SensorReadingUiState, nowMs: Long) {
-    val reading = state.reading
-    val title = sensor.key.displayName
-    val icon = if (sensor == GasSensor.Mq135) Icons.Rounded.Air else Icons.Rounded.Science
-    when {
-        state.isLoading -> ShimmerPanel(label = "Loading $title", modifier = Modifier.heightIn(min = METRIC_CARD_MIN_HEIGHT))
-        reading == null -> UnavailableCard(icon, title, state.error ?: "No reading yet.")
-        reading.value < 0f -> UnavailableCard(icon, title, "This gas sensor is unavailable.")
-        else -> {
-            val locale = LocalConfiguration.current.locales[0]
-            val band = gasBand(sensor, reading.value)
-            val color = band?.let { severityColor(it.severity) } ?: GarbyColors.Neutral
-            MetricCard(
-                icon = icon,
-                title = title,
-                accent = if (state.isStale) GarbyColors.Neutral else color,
-                pill = { FreshnessPill(state.isStale, band?.label ?: "Unknown", color) },
-                footnote = gasThresholdText(sensor),
-                updated = updatedText(reading, nowMs)
-            ) {
-                ValueLine(formatDecimal(reading.value, 0, locale), reading.unit.ifBlank { "ppm" })
-                Spacer(Modifier.height(10.dp))
-                BandBar(
-                    value = reading.value,
-                    maxValue = GAS_SCALE_PPM,
-                    bands = sensor.bands.map { gasBandSegment ->
-                        BarBand(gasBandSegment.upperPpm ?: GAS_SCALE_PPM, severityColor(gasBandSegment.severity))
-                    }
-                )
-            }
-        }
-    }
-}
-
-private fun gasThresholdText(sensor: GasSensor): String = sensor.bands
-    .zipWithNext { lower, upper -> "${upper.label} ${lower.upperPpm?.toInt()}" }
-    .joinToString(" · ", postfix = " ppm.")
-
-/** Whether the current readings meet the executor's danger rule for one packet. */
-@Composable
-private fun GasRuleCard(state: DeviceUiState) {
-    val readings = listOf(state.mq4, state.mq135, state.mq137)
-    val allLive = readings.all { reading ->
-        val value = reading.reading?.value
-        value != null && value >= 0f && !reading.isStale
-    }
-    val met = allLive && gasMatchesDangerRule(
-        mq4 = state.mq4.reading?.value,
-        mq135 = state.mq135.reading?.value,
-        mq137 = state.mq137.reading?.value
-    )
-    val (pill, color, headline) = when {
-        !allLive -> Triple("No data", GarbyColors.Neutral, "Waiting for live readings")
-        met -> Triple("Met", GarbyColors.Danger, "Danger rule met")
-        else -> Triple("Not met", GarbyColors.Ok, "Below the danger rule")
-    }
-    MetricCard(
-        icon = Icons.Rounded.Warning,
-        title = "Gas trigger",
-        accent = color,
-        pill = { StatusPill(pill, color) },
-        footnote = "${ExecutorThresholds.GAS_DANGER_PPM.toInt()} ppm on any sensor, or all three in " +
-            "their second band.",
-        updated = "${ExecutorThresholds.GAS_CONFIRMATIONS} in a row starts a run while idle"
-    ) {
-        Text(
-            headline,
-            style = MaterialTheme.typography.titleMedium,
-            color = GarbyColors.TextPrimary,
-            modifier = Modifier.semantics { stateDescription = pill }
-        )
+private fun BinValue(name: String, value: String?, limit: String, modifier: Modifier) {
+    GlassPanel(modifier, tier = GlassTier.Clear, shape = GlassShapes.Inner, contentPadding = PaddingValues(12.dp)) {
+        Text(name, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary, minLines = 2)
+        Text(value ?: "—", style = MaterialTheme.typography.headlineSmall,
+            color = if (value == null) GarbyColors.TextMuted else GarbyColors.TextPrimary)
+        Text(limit, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted, minLines = 2)
     }
 }
 
 @Composable
-private fun FreshnessPill(stale: Boolean, label: String, color: Color) {
-    if (stale) {
-        StatusPill("Stale", GarbyColors.Neutral, icon = Icons.Rounded.Schedule)
-    } else {
-        StatusPill(label, color)
-    }
-}
-
-private data class HealthTileUi(
-    val icon: ImageVector,
-    val title: String,
-    val value: String,
-    val level: HealthLevel
-)
-
-/**
- * Connections and the Pi's own health. The robot link, LiDAR and sensor board moved to the
- * Activity tab's general status with the MCU parts (owner, 2026-11-19: no duplicates).
- */
-private fun healthTiles(state: DeviceUiState): List<HealthTileUi> {
-    val status = state.device.status
-    val presence = state.presence
-    val live = presence == RobotPresence.Live
-    // Pi-reported values describe the moment of the last report; when that is old, say so.
-    fun piReported(value: String, level: HealthLevel): Pair<String, HealthLevel> =
-        if (live) value to level else "Last known: $value" to HealthLevel.Unknown
-
-    val heartbeat = when (presence) {
-        RobotPresence.Live -> "Seen ${formatAgo(state.nowMs - (status?.lastSeenMs ?: 0L))}" to HealthLevel.Ok
-        RobotPresence.Stale -> "Silent ${formatAgo(state.nowMs - (status?.lastSeenMs ?: 0L)).removeSuffix(" ago")}" to HealthLevel.Fault
-        RobotPresence.NeverSeen -> "No reports" to HealthLevel.Unknown
-    }
-    val cloud = when {
-        state.connection is ConnectionState.Connected -> "Connected" to HealthLevel.Ok
-        state.connection is ConnectionState.Reconnecting -> "Connecting…" to HealthLevel.Caution
-        else -> "Unavailable" to HealthLevel.Fault
-    }
-    val temperature = piReported(
-        status?.cpuTemperatureC?.let { "${formatDecimal(it, 0, Locale.ROOT)} °C" } ?: "Not reported",
-        piTemperatureLevel(status?.cpuTemperatureC)
-    )
-    val flags = status?.throttledFlags
-    val conditions = decodeThrottleFlags(flags)
-    val power = piReported(
-        when {
-            flags == null -> "Not reported"
-            flags == 0L -> "Normal"
-            else -> (conditions.firstOrNull { it.activeNow } ?: conditions.firstOrNull())?.label
-                ?: "Flags 0x${flags.toString(16)}"
-        },
-        piPowerLevel(flags)
-    )
-
-    return listOf(
-        HealthTileUi(Icons.Rounded.MonitorHeart, "Pi heartbeat", heartbeat.first, heartbeat.second),
-        HealthTileUi(Icons.Rounded.Cloud, "Cloud", cloud.first, cloud.second),
-        HealthTileUi(
-            if (state.internetAvailable) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-            "Phone internet",
-            if (state.internetAvailable) "Online" else "Offline",
-            if (state.internetAvailable) HealthLevel.Ok else HealthLevel.Fault
-        ),
-        HealthTileUi(Icons.Rounded.Thermostat, "Pi temperature", temperature.first, temperature.second),
-        HealthTileUi(Icons.Rounded.Bolt, "Pi power", power.first, power.second)
-    )
-}
-
-@Composable
-private fun HealthTile(tile: HealthTileUi) {
-    val color = healthColor(tile.level)
-    GlassPanel(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { stateDescription = tile.value },
-        contentPadding = PaddingValues(14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconOrb(tile.icon, color, size = 32.dp)
-            Spacer(Modifier.weight(1f))
-            Icon(
-                imageVector = when (tile.level) {
-                    HealthLevel.Ok -> Icons.Rounded.CheckCircle
-                    HealthLevel.Caution -> Icons.Rounded.Info
-                    HealthLevel.Fault -> Icons.Rounded.ErrorOutline
-                    HealthLevel.Unknown -> Icons.Rounded.Schedule
-                },
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+private fun AirCard(indicator: SectionIndicator) {
+    GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
+        CardHead(Icons.Rounded.Air, "Air near the bin", indicator)
         Spacer(Modifier.height(10.dp))
-        Text(tile.title, style = MaterialTheme.typography.labelMedium, color = GarbyColors.TextMuted, maxLines = 1)
         Text(
-            tile.value,
-            style = MaterialTheme.typography.titleSmall,
-            color = GarbyColors.TextPrimary,
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            if (indicator.severity == Severity.High) "Keep people away, open the windows and tell the supervisor."
+            else "GARBY sounds an alarm when its sensors smell strong gas.",
+            style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextSecondary, minLines = 2
         )
+    }
+}
+
+@Composable
+private fun PowerCard(controls: HomeControls, onRequest: (OperatorAction) -> Unit) {
+    GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
+        CardHead(Icons.Rounded.PowerSettingsNew, "Power", SectionIndicator("Switching GARBY off"))
+        Spacer(Modifier.height(10.dp))
+        Text("Always turn GARBY off here before you use its power switch.",
+            style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextSecondary)
+        val buttons = listOf(OperatorAction.PiShutdown, OperatorAction.PiReboot)
+        buttons.forEach { request ->
+            HomeButton(homeRequest(request).button, { onRequest(request) },
+                enabled = controls.blocked[request] == null, loading = controls.sending == request,
+                icon = if (request == OperatorAction.PiShutdown) Icons.Rounded.PowerSettingsNew else Icons.Rounded.RestartAlt)
+        }
+        News(controls.outcome?.takeIf { controls.last in buttons } ?: buttons.firstNotNullOfOrNull { controls.blocked[it] })
     }
 }
 
 @Composable
 private fun Footer() {
     Text(
-        text = "This app watches GARBY and can ask it to return to base. It can never make GARBY move " +
-            "unsafely: the robot's own sensors decide every movement, and the Pi monitor's emergency " +
-            "stop always wins.",
+        text = "GARBY's own sensors decide when it may move. This app needs the internet, so keep the " +
+            "STOP on the robot within reach too.",
         style = MaterialTheme.typography.bodySmall,
         color = GarbyColors.TextMuted,
         textAlign = TextAlign.Center,
@@ -1037,8 +600,8 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         Text("Sign out?", style = MaterialTheme.typography.headlineSmall, color = GarbyColors.TextPrimary)
         Spacer(Modifier.height(10.dp))
         Text(
-            "You will need to connect again to watch GARBY. A return request that was already sent " +
-                "is not affected.",
+            "You need to press Start Garby again to use the app, and its messages stop until then. " +
+                "A trip that GARBY is on goes on.",
             style = MaterialTheme.typography.bodyMedium,
             color = GarbyColors.TextSecondary
         )
@@ -1090,43 +653,51 @@ internal fun previewDeviceState(robotState: RobotState = RobotState.AtDestinatio
     nowMs = PREVIEW_NOW
 )
 
-@Preview(name = "Dashboard", widthDp = 400, heightDp = 1500, showBackground = true, backgroundColor = 0xFF0B0305)
+private fun previewOperator(robotState: String, place: RobotLocation, stopped: Boolean = false) = OperatorStatus(
+    updatedAtMs = PREVIEW_NOW, supported = true, connected = true, robotState = robotState,
+    emergencyStopped = stopped, canContinue = stopped, canReverse = stopped, canRelease = stopped,
+    alarm = "", route = RouteStatus(place = place),
+    trip = parseTripProgress(mapOf(
+        "direction" to "OF", "step" to 2, "count" to 5, "op" to "H",
+        "current" to true, "position" to 453, "reportedAt" to PREVIEW_NOW
+    )).takeIf { place == RobotLocation.InTransit }
+)
+
+@Preview(name = "Home, at the Collection area", widthDp = 400, heightDp = 1500, showBackground = true, backgroundColor = 0xFF0B0305)
 @Composable
 private fun DashboardPreview() {
     GarbyTheme {
         DashboardContent(
-            state = previewDeviceState(),
-            summary = ReturnSummary(
-                progress = ReturnProgress(
-                    command = ReturnCommand(PREVIEW_NOW - 3_600_000L, "op", ReturnStatus.Done, doneAtMs = PREVIEW_NOW - 3_000_000L),
-                    stage = ReturnStage.BackAtBase,
-                    ownRequest = true,
-                    ownRequestReplaced = false
-                ),
-                canSend = true
-            ),
+            state = previewDeviceState().copy(operatorLoaded = true,
+                operator = previewOperator("AT_DESTINATION", RobotLocation.PointB)),
+            summary = ReturnSummary(canSend = true),
             onSignOut = {}
         )
     }
 }
 
-@Preview(name = "Dashboard, driving", widthDp = 400, heightDp = 900, showBackground = true, backgroundColor = 0xFF0B0305)
+@Preview(name = "Home, driving", widthDp = 400, heightDp = 900, showBackground = true, backgroundColor = 0xFF0B0305)
 @Composable
 private fun DashboardDrivingPreview() {
     GarbyTheme {
         DashboardContent(
-            state = previewDeviceState(RobotState.Outbound).copy(
-                operatorLoaded = true,
-                operator = OperatorStatus(
-                    updatedAtMs = PREVIEW_NOW, supported = true, connected = true,
-                    robotState = "OUTBOUND", route = RouteStatus(place = RobotLocation.InTransit),
-                    trip = parseTripProgress(mapOf(
-                        "direction" to "OF", "step" to 2, "count" to 5, "op" to "H",
-                        "current" to true, "position" to 453, "reportedAt" to PREVIEW_NOW
-                    ))
-                )
-            ),
+            state = previewDeviceState(RobotState.Outbound).copy(operatorLoaded = true,
+                operator = previewOperator("OUTBOUND", RobotLocation.InTransit)),
             summary = ReturnSummary(),
+            onSignOut = {}
+        )
+    }
+}
+
+@Preview(name = "Home, after the red STOP", widthDp = 400, heightDp = 900, showBackground = true, backgroundColor = 0xFF0B0305)
+@Composable
+private fun DashboardStoppedPreview() {
+    GarbyTheme {
+        DashboardContent(
+            state = previewDeviceState(RobotState.Outbound).copy(operatorLoaded = true,
+                operator = previewOperator("IDLE", RobotLocation.InTransit, stopped = true)),
+            summary = ReturnSummary(),
+            controls = HomeControls(blocked = emptyMap()),
             onSignOut = {}
         )
     }

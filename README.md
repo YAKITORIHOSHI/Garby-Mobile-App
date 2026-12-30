@@ -7,84 +7,49 @@ Pi monitor's emergency stop always decide whether it moves.
 
 ## What it does
 
-- **Connect:** signs in anonymously with Firebase. No password or service key is in the app.
-  Android's validated internet connection is monitored across all tabs. After three seconds
-  without internet, the app closes its session, clears its local views and returns here,
-  keeping this phone's approved Firebase ID. Connect is disabled while offline. Once
-  internet returns, press Connect again.
-- **Dashboard:**
-  - **Trip tracker** estimates GARBY's position on the route using wheel steps and shows the
-    current leg, obstacle holds, and parking. The marker moves toward the Collection area or
-    Base with each live report. It completes the bar on confirmed arrival. If reporting stops,
-    Home marks the last position as such.
-  - **Bin:** weight against the 4 kg dispatch threshold, and the bin sensor's distance reading.
-  - **Air:** MQ135, MQ137 and MQ4 readings in the robot's own bands, and whether the gas danger
-    rule is met.
-  - **System:** Pi heartbeat, cloud, phone internet, Pi temperature and power. The robot's
-    parts are on the Activity tab.
-  - Anything older than 90 s is marked stale; nothing missing is shown as zero.
-- **Activity** shows the last completed arrival, return readiness, and the outcome of the last
-  return request. The request can be sent from **What to do next** on Home. At the bottom,
-  **General status**
-  lists each part with OK / Check / Problem / Unknown and the Pi's own words: RasPi (LiDAR,
-  level and gas sensor) and MCU (SIM module, MPU, motor drivers, load cell). It is shown even
-  when a part is missing, e.g. "LiDAR: Not connected"; it never allows the robot to move.
-- **Logs:** the Raspberry Pi's newest 200 log lines (All / Warnings / Errors), for runs with no
-  monitor window. The Pi sends them only while this tab is open; the full log stays on the Pi
-  in `~/garby-logs`.
-- **Manual disposal:** on Home, press **Go to the Collection area** and confirm
-  to send an idle GARBY before the bin, gas or weight
-  thresholds are reached. Cancel sends nothing. GARBY's own obstacle, heading and emergency
-  stop checks still control motion. The latest request shows sent, accepted, rejected or
-  delivery not confirmed; accepted does not mean arrival. Follow robot status, empty the bin
-  at the collection point, then choose **Return to Base** on Home and confirm.
-- **Floating glass dock** includes Home, Controls, Map (in the middle), Activity and Logs,
-  with an **EMERGENCY STOP** button above the tabs on every screen. The glass selection capsule
-  stretches toward the next tab and settles as its page slides into place. Tap feedback follows a
-  rounded highlight. Scrollable content leaves
-  space for the dock, including larger text and Android's navigation area. **EMERGENCY STOP** is
-  enabled only while both the Raspberry Pi and MCU are online and reporting, and this phone is connected to Firebase.
-  A disabled button says which connection is missing. It shows sent, then stopped only after confirmation. It travels over the internet, so it is a
-  convenience and not a safety device: keep a way to stop the robot at the robot.
-- **Controls:** what the Pi monitor's Controls tab does, from the phone: Release stop, Continue
-  run, Reverse to start, obstacle sonar on/off, and front, side and rear LiDAR read-only. Each is offered only when the robot's controllers have confirmed
-  the state it needs, says why when it is not, asks for confirmation where the robot may move,
-  and shows the outcome of the last request in a fixed box at the top. Only phones set up for GARBY
-  can send them (a phone that is not says "Ask the supervisor to set it up"). The **i** at the top of
-  Controls opens **How to use GARBY**, a full-page guide for janitors. **Controls** and **Developer** keep
-  GARBY's original red/rose palette with distinct glass panels, bright labels and outlined buttons.
-  **Danger** (amber) reboots or shuts down the Raspberry Pi (`sudo systemctl` on the Pi), and
-  restarts the Pi and both controllers. Each asks first, needs the emergency stop on (confirmed by
-  the controllers while they are connected) and leaves it on; it shows whether GARBY starts
-  again by itself after a reboot. The shutdown confirmation is red. After Shut down, wait about
-  20 s before switching the power off.
-  **Developer** asks for the developer password first and stays open until the app is closed or
-  **Lock developer tools** is pressed; this phone's ID (to set up a phone) is shown there.
-  Choose the sensors for a bench test and use **Stop test** to end it. Tap an arrow for a
-  0.6-second nudge, or hold it to drive at the selected Normal or Fast speed. Release the
-  arrow to stop. Keep GARBY in view while driving without sensor checks. RunStart supports up
-  to 20 entries of 650,000 steps each, 10,000 steps/s and 8,500 steps/s². Continue, reverse or
-  discard a saved list from the same section.
-  Sensor chips say **ON/OFF**. Disabled actions show a lock and the reason. The Controls, Developer
-  and Danger tabs use the dock's sliding glass capsule.
-- **Map:** GARBY's LiDAR scan, front at the top, with a red dot for a likely person (person-sized
-  and seen moving), amber for another moving object and an orange square for an object standing
-  between the hallway walls. It is live only while the tab is open, and says "stale" as soon as
-  it is not. The display is at most 320 dp wide with the same 2/4/8 m ranges. After 10 s
-  without a new scan it sleeps, releases the scan and drawing data, and wakes automatically
-  when a fresh scan arrives. Leaving Map releases its scan immediately. Range controls and
-  waiting text are centered; while waiting on this tab, a small radar sweep rotates until a
-  scan arrives or the map sleeps. The sweep pauses when the tab or app leaves the foreground.
-- **Notifications:** receives GARBY push messages when a sender is configured (none is
-  deployed yet).
+- **Start page.** Every start looks for a newer version of the app first. If the
+  [Most Latest](https://github.com/YAKITORIHOSHI/Garby-Mobile-App/releases/tag/most-latest) release
+  has one, the app downloads it, checks that it is the published file, and opens Android's installer.
+  Android asks once for the permission to install and each time for a confirmation. The downloaded
+  installer is deleted after the update. **Not now** goes on without it; without an answer in five
+  seconds the page goes on by itself.
+  Then **Start Garby** signs in (anonymously with Firebase; there is no password or service key in the
+  app) and Home opens by itself. A sign-in ends every day at 5 in the morning, so each day begins here.
+- **Without internet** the app says so on Home and keeps what it last knew. After eight seconds on
+  screen without it, the start page opens. When the internet is back, also after the phone was locked or
+  asleep, the app goes on by itself as long as the day's sign-in is valid.
+- **Home** has what the daily work needs:
+  - **Where GARBY is:** a map of the hallway with GARBY on it, the way still ahead in blue, metres to go
+    and about how long, as in a car's navigation. The position comes from the robot's wheel steps.
+  - **What to do next:** the one step that fits. **Go to the Collection area** at the Base, **Return to
+    Base** at the Collection area, and after the red STOP **Continue the trip**, **Go back to the
+    start** or **End the trip here**. Every trip asks first. A button that cannot be used says why.
+  - **Bin** (full at 90 cm or less, or 4 kg or more), **Air near the bin**, and **Power** to turn GARBY
+    off or restart it before its power switch is used.
+- **Status** answers "Is GARBY OK?": one sentence with what to do, then each part in plain words with
+  Works / Check / Not working, the last trips, and at the Collection area what a trip back still needs.
+- **Map:** what the LiDAR sees around GARBY, front at the top, and the low things its front sensor sees,
+  with a key to the colours. It is live only while the tab is open. After 10 s without a new scan it
+  sleeps, and it wakes by itself.
+- **Help:** how to use GARBY, one card per step, and how to reach support.
+- **Developer** (password): *Live* (the robot's own report, firmware, sensor switches, raw readings, the
+  ToF sweep), *Tests* (place, route tests, sensor checks, bench tests, remote nudge, RunStart), *Logs*
+  (the Pi's newest 200 lines with filter, copy and clear) and *Power* (Continue, Reverse, Release, Pi
+  reboot and shutdown, restart of the Pi and both controllers). While it is unlocked the Map also shows
+  the robot's own words for each scan.
+- The red **STOP** stands above the tabs on every page. It works only while this phone, the Pi and the
+  controllers are online, and shows STOPPED only after GARBY confirmed it. It needs the internet, so
+  keep a way to stop the robot at the robot.
+- **Notifications** tell when GARBY arrives, waits, needs help or has a full bin, for as long as Android
+  keeps the app running in the background. A closed app gets none.
+
+GARBY's own checks decide every movement. The app only asks. A place or an arrival on the phone comes
+from completed routes and wheel steps, not from a measured position. Metres to go need robot software
+`SIDETILT-20261224`; with older software the app uses the known route lengths. See the
+[GARBY robot repository](https://github.com/YAKITORIHOSHI/Garby).
 
 The app opens fullscreen, with Android's status and navigation bars hidden. Swipe inward
 from a screen edge to reveal the system controls temporarily.
-
-Arrival reports come from completed executor routes: outbound confirms point B/disposal area;
-return confirms point A/station. Idle alone shows location unconfirmed.
-Live route position requires robot software `TRIP-20261122` on the Pi and executor. See the
-[GARBY robot repository](https://github.com/YAKITORIHOSHI/Garby).
 
 ## Requirements
 
@@ -105,7 +70,7 @@ Open this folder in Android Studio and run the `app` configuration, or from a te
 ./gradlew :app:assembleDebug           # debug APK
 ./gradlew :app:testDebugUnitTest       # unit tests
 ./gradlew :app:lintDebug               # lint
-./gradlew :app:assembleRelease         # minified release APK (unsigned without the release key)
+./gradlew :app:assembleRelease         # minified release APK (this computer's debug key without the release key)
 ./gradlew :app:assembleBenchmark       # minified, signed local performance-test APK
 ```
 
@@ -116,9 +81,11 @@ and uses the supplied release key, or the local debug key when no release key is
 Keep the existing signing key when updating an installed app. For Windows steps and a short
 phone frame-time capture, see [measuring app smoothness](docs/2026-11-17-performance-capture.md).
 
-Outputs are in `app/build/outputs/apk/`. For a checkout on a network share, set
-`garby.buildRoot=<absolute local folder>` in `local.properties` on the build machine
-to keep the outputs on its local disk.
+By default, APKs are in `app/build/outputs/apk/`. For a checkout on a network share, set
+`garby.buildRoot=auto` in `local.properties`. This puts APKs under
+`garby-gradle-build/<checkout-id>/app/outputs/apk/` inside `%LOCALAPPDATA%` on Windows or
+your Gradle user home (`~/.gradle` by default) on Linux. You can also set `garby.buildRoot`
+to an absolute local folder, with APKs under its `app/outputs/apk/`.
 
 Gradle's configuration cache is off by default because SMB mounts can reject operations
 on its generated `.gradle/configuration-cache` files. Task outputs still use the build cache.
@@ -135,7 +102,9 @@ bash ./gradlew --no-configuration-cache \
 tests, lint and the release APK, signed with the app's persistent release key from the
 repository secrets (alias `garby-release`, certificate SHA-256 `75:3c:33:52:…:e5:d7`). The build fails
 when the key is missing or different, so every published APK updates the installed app in
-place. Raise `versionCode` in `app/build.gradle.kts` for each release.
+place. Raise `versionCode` in `app/build.gradle.kts` for each release, and name it in the release
+notes as "version code **10**": installed apps read that number and the file's SHA-256 digest from the
+release to decide whether to update.
 The `benchmark` APK uses the local development signing key, runs without debug instrumentation,
 and is intended for phone performance checks. Installing it replaces the same app and preserves
 its data when the existing signing key matches; it is not a production-signed release.
@@ -173,10 +142,11 @@ local disk. The robot package is distributed only from the separate
 
 | Path | Contents |
 | --- | --- |
-| `app/src/main/java/com/thesis/garby/` | Screens (`StartScreen`, `MainDashboard`, `ReturnScreen`), `MainActivity`, `ReturnViewModel` |
+| `app/src/main/java/com/thesis/garby/` | Screens (`StartScreen`, `MainDashboard`, `StatusScreen`, `MapScreen`, `DeveloperScreen`), `MainActivity`, view models |
 | `.../realtime/` | Firebase gateway and the pure, unit-tested rules: return gate and progress, executor thresholds, Pi health, freshness |
 | `.../ui/glass/`, `.../ui/theme/` | Glass design system (frosted panels, bars, gauges, route track) and the dark crimson theme |
-| `.../firestore/`, `.../network/`, `.../notifications/` | Anonymous sign-in, validated-internet monitor, FCM receiver |
+| `.../firestore/`, `.../network/`, `.../notifications/` | Anonymous sign-in and the day's end, validated-internet monitor, notifications |
+| `.../update/` | The check for a new version, its download and Android's installer |
 | `app/src/test/` | Unit tests |
 | `design/` | Source artwork (the full-size logo); not packaged |
 | `tools/static_quality_check.py` | Source-only release checks |

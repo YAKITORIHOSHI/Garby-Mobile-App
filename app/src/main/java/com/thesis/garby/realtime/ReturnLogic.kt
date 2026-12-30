@@ -35,12 +35,12 @@ data class ReturnReadiness(val results: List<ReturnCheckResult>) {
     val blockedReason: String? get() = results.firstOrNull { !it.passed }?.let { result ->
         result.reason ?: when (result.check) {
             ReturnCheck.AtDestination -> "GARBY is not waiting at the Collection area."
-            ReturnCheck.RobotOnline -> "Waiting for a fresh GARBY report."
-            ReturnCheck.BleLink -> "Waiting for GARBY's controller connection."
-            ReturnCheck.Lidar -> "Waiting for GARBY's distance scanner."
-            ReturnCheck.Cloud -> "Waiting for the cloud connection."
+            ReturnCheck.RobotOnline -> "GARBY is not reporting. Is it switched on?"
+            ReturnCheck.BleLink -> "GARBY's parts are still connecting. Wait a moment."
+            ReturnCheck.Lidar -> "GARBY cannot see around itself yet. Wait a moment."
+            ReturnCheck.Cloud -> "Connecting to GARBY…"
             ReturnCheck.Internet -> "Connect this phone to the internet."
-            ReturnCheck.NoReturnInFlight -> "A return is already in progress."
+            ReturnCheck.NoReturnInFlight -> "GARBY is already on its way back."
         }
     }
 
@@ -163,21 +163,17 @@ fun acceptanceTimeLeftMs(command: ReturnCommand, serverNowMs: Long): Long =
  */
 fun describeReturnFailure(reason: String?): String = when (reason?.trim()) {
     "operator_emergency_stop" ->
-        "Emergency stop is latched on GARBY, so it refused the return. Releasing the stop at " +
-            "the Pi monitor leaves GARBY idle where it stands; it will not drive this route afterwards."
+        "The red STOP was on, so GARBY stayed where it is."
     "return_already_in_progress" ->
-        "A return was already in progress, so this request was refused. Follow the earlier one."
+        "GARBY was already on its way back."
     "controller_rejected_or_route_incomplete" ->
-        "GARBY refused the return or stopped before finishing the route. Treat its position " +
-            "as unknown and check it in person; a route fault needs supervised recovery."
+        "GARBY did not finish the way back. Check where it stands and ask the supervisor."
     "completion_unverified" ->
-        "GARBY accepted the return but did not report arriving within 15 minutes. Check the " +
-            "robot in person."
+        "GARBY did not report that it arrived. Check where it stands."
     "stale_or_future_reset_request" ->
-        "The Pi saw this request more than 2 minutes after it was sent (or the clocks disagree), " +
-            "so it ignored it. Nothing moved."
+        "The request came too late, so GARBY did not move. Send it again."
     "missing_reset_timestamp" ->
-        "The request reached the Pi without a server timestamp, so it was ignored. Nothing moved."
-    null, "" -> "GARBY reported that the return failed."
-    else -> "GARBY reported that the return failed ($reason)."
+        "The request was not complete, so GARBY did not move. Send it again."
+    null, "" -> "GARBY could not go back to the Base."
+    else -> "GARBY could not go back to the Base ($reason)."
 }

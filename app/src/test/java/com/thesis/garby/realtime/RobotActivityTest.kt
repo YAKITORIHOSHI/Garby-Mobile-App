@@ -49,7 +49,7 @@ class RobotActivityTest {
             "Waiting for LiDAR", "Confirming clearance", "MPU not ready")) {
             val result = activity(turning.copy(motionHold = hold))
             assertEquals(RobotActivity.Blocked, result.activity)
-            assertEquals(hold, result.detail)
+            assertEquals(plainHold(hold), result.detail)
         }
         assertEquals(RobotActivity.EmergencyStopped,
             activity(turning.copy(emergencyStopped = true, motionHold = "LiDAR obstacle")).activity)

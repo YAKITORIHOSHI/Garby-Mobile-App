@@ -18,6 +18,61 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class MonitoringFlowTest {
     @Test
+    fun refreshReplacesOneSharedListenerAndKeepsItsObservers() = runTest {
+        var active = 0
+        var attachments = 0
+        val refresh = MonitoringRefresh()
+        val shared = refresh.results {
+            callbackFlow {
+                assertEquals(0, active)
+                active++
+                trySend(++attachments)
+                awaitClose { active-- }
+            }
+        }.shareLatestWhileObserved(backgroundScope)
+        val seen = List(2) { mutableListOf<Int>() }
+        val collectors = seen.map { values ->
+            backgroundScope.launch { shared.collect { values += it.getOrThrow() } }
+        }
+        runCurrent()
+        seen.forEach { assertEquals(listOf(1), it) }
+
+        refresh.request()
+        refresh.request()
+        runCurrent()
+        seen.forEach { assertEquals(listOf(1, 2), it) }
+        assertEquals(1, active)
+
+        collectors.forEach { it.cancel() }
+        runCurrent()
+        refresh.request()
+        runCurrent()
+        assertEquals(0, active)
+        assertEquals(2, attachments)
+    }
+
+    @Test
+    fun refreshCanRecoverAfterAListenerIsCancelledByFirebase() = runTest {
+        val refresh = MonitoringRefresh()
+        var attempts = 0
+        val values = mutableListOf<String>()
+        backgroundScope.launch {
+            refresh.results {
+                flow {
+                    if (++attempts == 1) error("Permission denied")
+                    emit("Live reading")
+                }
+            }.collect { values += it.getOrElse { error -> error.message.orEmpty() } }
+        }
+        runCurrent()
+        assertEquals(listOf("Permission denied"), values)
+
+        refresh.request()
+        runCurrent()
+        assertEquals(listOf("Permission denied", "Live reading"), values)
+    }
+
+    @Test
     fun threeScreensShareOneClockAndTheClockStopsWithTheLastObserver() = runTest {
         var reads = 0
         val clock = monitoringClock { reads++; testScheduler.currentTime }
@@ -137,5 +192,48 @@ class MonitoringFlowTest {
             assertEquals(failure.javaClass, it.javaClass)
             assertEquals(failure.message, it.message)
         }
+    }
+
+    @Test
+    fun aListenerTheServerEndedOvernightAttachesAgainByItself() = runTest {
+        var attempts = 0
+        val shared = MonitoringRefresh().results {
+            callbackFlow {
+                // The phone's sign-in expired while it slept: the server refuses the listen once.
+                if (++attempts == 1) close(IllegalStateException("Permission denied")) else trySend("Live")
+                awaitClose { }
+            }
+        }.shareLatestWhileObserved(backgroundScope)
+        // The alert watcher observes for as long as the app's process lives, so opening a screen
+        // again never restarted the listener.
+        backgroundScope.launch { shared.collect { } }
+        val screen = mutableListOf<String>()
+        backgroundScope.launch { shared.collect { screen += it.getOrElse { error -> error.message.orEmpty() } } }
+        runCurrent()
+        assertEquals(listOf("Permission denied"), screen)
+        advanceTimeBy(1_100)
+        runCurrent()
+        assertEquals(listOf("Permission denied", "Live"), screen)
+    }
+
+    @Test
+    fun attachingAgainWaitsLongerEachTimeAndStartsOverAfterAReading() = runTest {
+        val attempts = mutableListOf<Long>()
+        var refused = true
+        backgroundScope.launch {
+            flow {
+                attempts += testScheduler.currentTime
+                if (refused) error("refused")
+                emit(1)
+                error("ended")
+            }.reattaching { }.collect { }
+        }
+        advanceTimeBy(29_000)
+        runCurrent()
+        assertEquals(listOf(0L, 1_000L, 3_000L, 8_000L, 18_000L, 28_000L), attempts)
+        refused = false
+        advanceTimeBy(10_500)
+        runCurrent()
+        assertEquals(listOf(38_000L, 39_000L), attempts.drop(6))
     }
 }

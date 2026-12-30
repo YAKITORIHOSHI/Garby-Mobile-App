@@ -23,7 +23,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -33,7 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Result of the last submission attempt, shown until dismissed or replaced. */
+/** Result of the last submission attempt, shown until it is replaced. */
 sealed interface ReturnNotice {
     /** Nothing was written; the message says why. */
     data class NotSent(val message: String) : ReturnNotice
@@ -53,8 +52,8 @@ data class ReturnUiState(
     val readiness: ReturnReadiness = ReturnReadiness.Blocked,
     val submitting: Boolean = false,
     val notice: ReturnNotice? = null,
-    val nowMs: Long = 0L,
-    val serverNowMs: Long = 0L
+    /** The server's clock (GarbyRealtimeDb.monitoringTimeMs), as every time it is compared with. */
+    val nowMs: Long = 0L
 )
 
 /** What the dashboard needs; changes only when the request or the gate changes, not every tick. */
@@ -98,7 +97,6 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
         val cloudConnected: Boolean,
         val internetAvailable: Boolean,
         val latest: ReturnCommand?,
-        val serverOffsetMs: Long,
         val operator: OperatorStatus? = null,
         val operatorLoaded: Boolean = false
     )
@@ -109,36 +107,25 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
         val notice: ReturnNotice?
     )
 
-    private val statusFlow = GarbyRealtimeDb.deviceStatus(deviceId)
-        .map<DeviceStatus, Pair<DeviceStatus?, Boolean>> { it to true }
+    private val statusFlow = GarbyRealtimeDb.deviceStatusUpdates(deviceId)
+        .map { it.getOrNull() to true }
         .onStart { emit(null to false) }
-        .catch { error ->
-            if (error is CancellationException) throw error
-            emit(null to true)
-        }
 
-    private val commandFlow = GarbyRealtimeDb.returnCommand(deviceId)
-        .catch { error ->
-            if (error is CancellationException) throw error
-            emit(null)
-        }
+    private val commandFlow = GarbyRealtimeDb.reportRefresh
+        .results { GarbyRealtimeDb.returnCommand(deviceId) }
+        .map { it.getOrNull() }
 
-    private val operatorFlow = OperatorDb.operatorStatus(deviceId)
-        .map<OperatorStatus?, Pair<OperatorStatus?, Boolean>> { it to true }
+    private val operatorFlow = OperatorDb.operatorStatusUpdates(deviceId)
+        .map { it.getOrNull() to it.isSuccess }
         .onStart { emit(null to false) }
-        .catch { error ->
-            if (error is CancellationException) throw error
-            emit(null to false)
-        }
 
     private val remoteInputs = combine(
         statusFlow,
         GarbyRealtimeDb.connectionState.map { it is ConnectionState.Connected }.onStart { emit(false) },
         NetworkConnectivityManager.isInternetAvailable,
-        commandFlow.onStart { emit(null) },
-        GarbyRealtimeDb.serverTimeOffsetMs.onStart { emit(0L) }.catch { emit(0L) }
-    ) { status, cloud, internet, latest, offset ->
-        RemoteInputs(status.first, status.second, cloud, internet, latest, offset)
+        commandFlow.onStart { emit(null) }
+    ) { status, cloud, internet, latest ->
+        RemoteInputs(status.first, status.second, cloud, internet, latest)
     }.combine(operatorFlow) { remote, operator ->
         remote.copy(operator = operator.first, operatorLoaded = operator.second)
     }
@@ -150,8 +137,7 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
     private val clock = GarbyRealtimeDb.monitoringTimeMs
 
     val uiState: StateFlow<ReturnUiState> = combine(remoteInputs, localInputs, clock) { remote, local, now ->
-        val serverNow = now + remote.serverOffsetMs
-        val progress = resolveReturnProgress(remote.latest, local.tracked, serverNow)
+        val progress = resolveReturnProgress(remote.latest, local.tracked, now)
         ReturnUiState(
             status = remote.status,
             operator = remote.operator,
@@ -171,8 +157,7 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
             ),
             submitting = local.submitting,
             notice = local.notice,
-            nowMs = now,
-            serverNowMs = serverNow
+            nowMs = now
         )
     }
         .flowOn(GarbyDispatchers.background)
@@ -196,7 +181,7 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
         }
         val uid = firebaseAuth.currentUser?.uid?.takeIf { it.isNotBlank() }
         if (uid == null) {
-            notice.value = ReturnNotice.NotSent("Your session has ended. Connect again, then retry.")
+            notice.value = ReturnNotice.NotSent("The login ended. Press Start Garby again.")
             return
         }
 
@@ -222,10 +207,6 @@ class ReturnViewModel(private val savedState: SavedStateHandle) : ViewModel() {
                 submitting.value = false
             }
         }
-    }
-
-    fun clearNotice() {
-        notice.value = null
     }
 
     /** A new anonymous session has a different identity, so its requests are tracked afresh. */

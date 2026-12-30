@@ -1,5 +1,6 @@
 package com.thesis.garby
 
+import androidx.compose.foundation.layout.FlowRow
 import android.content.ClipData
 import android.os.Build
 import android.util.Log
@@ -10,14 +11,10 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,7 +38,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -60,10 +56,8 @@ import com.thesis.garby.realtime.isFresh
 import com.thesis.garby.realtime.linesAfterClear
 import com.thesis.garby.realtime.logClipboardText
 import com.thesis.garby.ui.glass.GlassIconButton
-import com.thesis.garby.ui.glass.GlassScaffold
 import com.thesis.garby.ui.glass.GlassShapes
 import com.thesis.garby.ui.glass.GlassTier
-import com.thesis.garby.ui.glass.GlassTopBar
 import com.thesis.garby.ui.glass.glassInsetFill
 import com.thesis.garby.ui.glass.glassSelectionFill
 import com.thesis.garby.ui.glass.glassSurface
@@ -74,10 +68,11 @@ import kotlinx.coroutines.launch
 
 /**
  * The Raspberry Pi's own log (owner, 2026-11-19: "if headless mode, could we move the logs to
- * the mobile app?"). The Pi writes its newest 200 lines only while this tab holds a lease.
+ * the mobile app?"), on the Developer tab. The Pi writes its newest 200 lines only while this holds
+ * a lease. It scrolls inside its own glass: give it a height.
  */
 @Composable
-fun LogsScreen(viewModel: OperatorViewModel) {
+fun LogsPanel(viewModel: OperatorViewModel, modifier: Modifier = Modifier) {
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, viewModel) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -117,7 +112,7 @@ fun LogsScreen(viewModel: OperatorViewModel) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.w("LogsScreen", "Copy to the clipboard failed", error)
+                Log.w("LogsPanel", "Copy to the clipboard failed", error)
                 "Could not copy the lines"
             }
         }
@@ -129,89 +124,68 @@ fun LogsScreen(viewModel: OperatorViewModel) {
         }
     }
 
-    GlassScaffold(
-        topBar = {
-            GlassTopBar(
-                title = "Logs",
-                subtitle = when {
-                    !piFresh -> "Raspberry Pi not reporting"
-                    state.status?.software.isNullOrBlank() -> "Raspberry Pi"
-                    else -> "Raspberry Pi · ${state.status?.launcherMode?.ifBlank { "running" }} · " +
-                        state.status?.software
-                },
-                subtitleColor = if (piFresh) GarbyColors.TextMuted else GarbyColors.Caution,
-                actions = {
-                    GlassIconButton(
-                        icon = Icons.Rounded.ContentCopy,
-                        contentDescription = "Copy the lines shown",
-                        enabled = shown.isNotEmpty(),
-                        onClick = ::copyShown
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    GlassIconButton(
-                        icon = Icons.Rounded.DeleteSweep,
-                        contentDescription = "Clear the lines on this phone",
-                        enabled = visible.isNotEmpty(),
-                        onClick = viewModel::clearLogs
-                    )
+    Column(modifier.fillMaxWidth().widthIn(max = 720.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FlowRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LogFilter.entries.forEach { option ->
+                    FilterPill(option.label, option == filter) { filter = option }
                 }
+            }
+            GlassIconButton(
+                icon = Icons.Rounded.ContentCopy,
+                contentDescription = "Copy the lines shown",
+                enabled = shown.isNotEmpty(),
+                onClick = ::copyShown
+            )
+            GlassIconButton(
+                icon = Icons.Rounded.DeleteSweep,
+                contentDescription = "Clear the lines on this phone",
+                enabled = visible.isNotEmpty(),
+                onClick = viewModel::clearLogs
             )
         }
-    ) { padding ->
-        val layoutDirection = LocalLayoutDirection.current
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier.fillMaxSize().widthIn(max = 720.dp).padding(
-                    start = padding.calculateStartPadding(layoutDirection) + 16.dp,
-                    end = padding.calculateEndPadding(layoutDirection) + 16.dp,
-                    top = padding.calculateTopPadding() + 4.dp,
-                    bottom = padding.calculateBottomPadding() + 12.dp
-                )
+        LogsGlass(Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 10.dp)
-                ) {
-                    LogFilter.entries.forEach { option ->
-                        FilterPill(option.label, option == filter) { filter = option }
-                    }
-                }
-                LogsGlass(Modifier.fillMaxWidth().weight(1f)) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        item(key = "notice") {
-                            val notice = logsNotice(state.logsRefused, state.logsLoaded, state.logsError,
-                                state.logs.isEmpty(), visible.isEmpty(), shown.isEmpty(), piFresh)
-                            Column(Modifier.fillMaxWidth()) {
-                                if (notice != null) {
-                                    Text(notice, style = MaterialTheme.typography.bodyMedium,
-                                        color = GarbyColors.TextSecondary,
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                                }
-                                if (hidden > 0) {
-                                    ClearedLinesRow(hidden, onShow = viewModel::showClearedLogs)
-                                }
-                            }
+                item(key = "notice") {
+                    val notice = logsNotice(state.logsRefused, state.logsLoaded, state.logsError,
+                        state.logs.isEmpty(), visible.isEmpty(), shown.isEmpty(), piFresh)
+                    Column(Modifier.fillMaxWidth()) {
+                        if (notice != null) {
+                            Text(notice, style = MaterialTheme.typography.bodyMedium,
+                                color = GarbyColors.TextSecondary,
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
                         }
-                        items(shown, key = { it.seq }) { line -> LogRow(line) }
-                    }
-                    copyResult?.let { result ->
-                        CopyResultPill(result, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+                        if (hidden > 0) {
+                            ClearedLinesRow(hidden, onShow = viewModel::showClearedLogs)
+                        }
                     }
                 }
-                Text(
-                    "The newest 200 lines, sent only while this tab is open. The full log " +
-                        "stays on the Pi in ~/garby-logs/bridge.log (14 days).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = GarbyColors.TextMuted,
-                    modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp)
-                )
+                items(shown, key = { it.seq }) { line -> LogRow(line) }
+            }
+            copyResult?.let { result ->
+                CopyResultPill(result, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
             }
         }
+        Text(
+            "The newest 200 lines, sent only while this page is open. The full log " +
+                "stays on the Pi in ~/garby-logs/bridge.log (14 days).",
+            style = MaterialTheme.typography.bodySmall,
+            color = GarbyColors.TextMuted,
+            modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp)
+        )
     }
 }
 
@@ -286,11 +260,11 @@ private fun logsNotice(
     piFresh: Boolean
 ): String? = when {
     refused -> "This phone cannot show GARBY's log yet. Ask the supervisor to set it up."
-    error != null -> "$error. Open this tab again to retry."
+    error != null -> "$error. Trying again."
     !loaded -> "Connecting to the Raspberry Pi's log…"
     noLines && !piFresh -> "The Raspberry Pi is not reporting. Its log appears here once GARBY " +
-        "runs and this tab is open."
-    noLines -> "Waiting for the Pi's lines; it sends them within a few seconds of this tab opening."
+        "runs and this page is open."
+    noLines -> "Waiting for the Pi's lines; it sends them within a few seconds of this page opening."
     allCleared -> "Cleared. New lines appear here as the Pi writes them; the Pi's own log is unchanged."
     nothingShown -> "Nothing at this level in the newest 200 lines."
     else -> null

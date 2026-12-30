@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.thesis.garby.network.NetworkConnectivityManager
 import com.thesis.garby.performance.GarbyDispatchers
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -15,7 +14,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -64,7 +62,7 @@ class DeviceViewModel : ViewModel() {
 
     private val deviceId = RtdbConstants.DEFAULT_DEVICE_ID
     private var disposalJob: Job? = null
-    private val _uiState = MutableStateFlow(DeviceUiState(nowMs = System.currentTimeMillis()))
+    private val _uiState = MutableStateFlow(DeviceUiState(nowMs = GarbyRealtimeDb.serverNowMs()))
     val uiState: StateFlow<DeviceUiState> = _uiState.asStateFlow()
 
     /** Called inside repeatOnLifecycle(STARTED); cancellation detaches all listeners. */
@@ -77,49 +75,47 @@ class DeviceViewModel : ViewModel() {
                 notice = _uiState.value.disposal.notice,
                 noticeRequestId = _uiState.value.disposal.noticeRequestId
             ),
-            nowMs = System.currentTimeMillis()
+            nowMs = GarbyRealtimeDb.serverNowMs()
         )
         collectConnection(this)
         collectInternet(this)
-        // Stagger subscription times so container hydration (and the first
-        // compose burst) is spread out instead of hitting one frame at once.
-        collectSensor(this, SensorKey.Level, startupDelayMs = 0L)
-        collectSensor(this, SensorKey.Weight, startupDelayMs = 80L)
-        collectSensor(this, SensorKey.Mq135, startupDelayMs = 160L)
-        collectSensor(this, SensorKey.Mq137, startupDelayMs = 240L)
-        collectSensor(this, SensorKey.Mq4, startupDelayMs = 320L)
+        launch {
+            GarbyRealtimeDb.dashboardRefresh.observe {
+                coroutineScope {
+                    // Spread out hydration and the first compose burst.
+                    collectSensor(this, SensorKey.Level, startupDelayMs = 0L)
+                    collectSensor(this, SensorKey.Weight, startupDelayMs = 80L)
+                    collectSensor(this, SensorKey.Mq135, startupDelayMs = 160L)
+                    collectSensor(this, SensorKey.Mq137, startupDelayMs = 240L)
+                    collectSensor(this, SensorKey.Mq4, startupDelayMs = 320L)
+                    collectDisposal(this)
+                }
+            }
+        }
         collectDeviceStatus(this)
         collectRouteStatus(this)
-        collectDisposal(this)
         startFreshnessTicker(this)
         awaitCancellation()
     }
 
     private fun collectDisposal(scope: CoroutineScope) {
         scope.launch(GarbyDispatchers.background) {
-            GarbyRealtimeDb.disposalCommand(deviceId)
-                .catch { error ->
-                    if (error is CancellationException) throw error
-                    _uiState.update { state -> state.copy(disposal = state.disposal.copy(
-                        loaded = true, error = "Manual disposal status unavailable"
-                    )) }
-                }
-                .collect { command ->
-                    _uiState.update { state -> state.copy(disposal = state.disposal.withCommand(command)) }
-                }
+            GarbyRealtimeDb.disposalCommand(deviceId).monitoringResults().collect { result ->
+                _uiState.update { state -> state.copy(disposal = result.fold(
+                    { state.disposal.withCommand(it) },
+                    { state.disposal.copy(loaded = true, error = "Manual disposal status unavailable") }
+                )) }
+            }
         }
     }
 
     private fun collectRouteStatus(scope: CoroutineScope) {
         scope.launch(GarbyDispatchers.background) {
-            OperatorDb.operatorStatus(deviceId)
-                .catch { error ->
-                    if (error is CancellationException) throw error
-                    _uiState.update { it.copy(operator = null, operatorLoaded = false) }
+            OperatorDb.operatorStatusUpdates(deviceId).collect { result ->
+                _uiState.update {
+                    it.copy(operator = result.getOrNull(), operatorLoaded = result.isSuccess)
                 }
-                .collect { operator ->
-                    _uiState.update { it.copy(operator = operator, operatorLoaded = true) }
-                }
+            }
         }
     }
 
@@ -128,12 +124,12 @@ class DeviceViewModel : ViewModel() {
         if (disposalJob?.isActive == true) return
         val state = _uiState.value
         val blocked = disposalBlockReason(state.device.status, state.cloudConnected,
-            state.internetAvailable, state.disposal, System.currentTimeMillis(),
+            state.internetAvailable, state.disposal, GarbyRealtimeDb.serverNowMs(),
             state.operator, state.operatorLoaded)
         val uid = FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() }
         if (blocked != null || uid == null) {
             _uiState.update { it.copy(disposal = it.disposal.copy(
-                notice = blocked ?: "Your session ended. Connect again.", noticeRequestId = null
+                notice = blocked ?: "The login ended. Press Start Garby again.", noticeRequestId = null
             )) }
             return
         }
@@ -149,23 +145,13 @@ class DeviceViewModel : ViewModel() {
         }
     }
 
-    fun clearDisposalNotice() {
-        _uiState.update { it.copy(disposal = it.disposal.copy(notice = null, noticeRequestId = null)) }
-    }
-
     private fun collectConnection(scope: CoroutineScope) {
         scope.launch(GarbyDispatchers.background) {
-            GarbyRealtimeDb.connectionState
-                .catch { error ->
-                    if (error is CancellationException) throw error
-                    Log.w(TAG, "Connection stream failed", error)
-                    emit(ConnectionState.Disconnected)
+            GarbyRealtimeDb.connectionState.collect { connection ->
+                _uiState.update { state ->
+                    state.copy(connection = connection).recheckAll(GarbyRealtimeDb.serverNowMs())
                 }
-                .collect { connection ->
-                    _uiState.update { state ->
-                        state.copy(connection = connection).recheckAll(System.currentTimeMillis())
-                    }
-                }
+            }
         }
     }
 
@@ -182,7 +168,8 @@ class DeviceViewModel : ViewModel() {
             if (startupDelayMs > 0L) delay(startupDelayMs.milliseconds)
             GarbyRealtimeDb.sensorValue(deviceId, key).collect { state ->
                 val next = when (state) {
-                    SensorUiState.Loading -> SensorReadingUiState(isLoading = true)
+                    // Keep the last timestamped reading while a refresh reattaches.
+                    SensorUiState.Loading -> return@collect
                     is SensorUiState.Value -> SensorReadingUiState(
                         reading = state.data,
                         isLoading = false,
@@ -197,7 +184,7 @@ class DeviceViewModel : ViewModel() {
                     )
                 }
                 _uiState.update { current ->
-                    val now = System.currentTimeMillis()
+                    val now = GarbyRealtimeDb.serverNowMs()
                     current.withSensor(key, next.recheckFreshness(now, current.cloudConnected))
                 }
             }
@@ -206,34 +193,19 @@ class DeviceViewModel : ViewModel() {
 
     private fun collectDeviceStatus(scope: CoroutineScope) {
         scope.launch(GarbyDispatchers.background) {
-            GarbyRealtimeDb.deviceStatus(deviceId)
-                .catch { error ->
-                    if (error is CancellationException) throw error
-                    Log.w(TAG, "Device-status stream failed", error)
-                    _uiState.update {
-                        it.copy(
-                            device = DeviceStatusUiState(
-                                status = null,
-                                isLoading = false,
-                                isStale = true,
-                                error = "Robot status unavailable"
-                            )
-                        )
-                    }
+            GarbyRealtimeDb.deviceStatusUpdates(deviceId).collect { result ->
+                val error = result.exceptionOrNull()
+                if (error != null) Log.w(TAG, "Device-status stream failed", error)
+                _uiState.update { current ->
+                    current.copy(
+                        device = DeviceStatusUiState(
+                            status = result.getOrNull(),
+                            isLoading = false,
+                            error = error?.let { "Robot status unavailable" }
+                        ).recheckFreshness(GarbyRealtimeDb.serverNowMs(), current.cloudConnected)
+                    )
                 }
-                .collect { status ->
-                    _uiState.update { current ->
-                        val now = System.currentTimeMillis()
-                        current.copy(
-                            device = DeviceStatusUiState(
-                                status = status,
-                                isLoading = false,
-                                isStale = true,
-                                error = null
-                            ).recheckFreshness(now, current.cloudConnected)
-                        )
-                    }
-                }
+            }
         }
     }
 
