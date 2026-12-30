@@ -108,7 +108,7 @@ tests, lint and the release APK, signed with the app's persistent release key fr
 repository secrets (alias `garby-release`, certificate SHA-256 `75:3c:33:52:…:e5:d7`). The build fails
 when the key is missing or different, so every published APK updates the installed app in
 place. Raise `versionCode` in `app/build.gradle.kts` for each release, and name it in the release
-notes as "version code **10**": installed apps read that number and the file's SHA-256 digest from the
+notes as "version code **11**": installed apps read that number and the file's SHA-256 digest from the
 release to decide whether to update.
 The `benchmark` APK uses the local development signing key, runs without debug instrumentation,
 and is intended for phone performance checks. Installing it replaces the same app and preserves

@@ -71,6 +71,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
@@ -487,7 +488,7 @@ private fun DeveloperContent(
     CompositionLocalProvider(LocalDevSection provides section) {
         DeveloperFrame(section, subtitle, subtitleColor) { padding ->
             if (!unlocked) {
-                PageColumn(padding) { DeveloperLockPanel(onUnlock) }
+                PageColumn(padding, Alignment.CenterVertically) { DeveloperLockPanel(onUnlock) }
                 return@DeveloperFrame
             }
             if (section == DevSection.Logs) {
@@ -1223,8 +1224,8 @@ private fun ControlGroup(title: String, icon: ImageVector? = null, content: @Com
 }
 
 @Composable
-private fun Hint(text: String, minLines: Int = 1, maxLines: Int = Int.MAX_VALUE) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = ControlGlass.Muted,
+private fun Hint(text: String, minLines: Int = 1, maxLines: Int = Int.MAX_VALUE, textAlign: TextAlign? = null) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = ControlGlass.Muted, textAlign = textAlign,
         minLines = minLines, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
@@ -1553,52 +1554,55 @@ private fun DeveloperLockPanel(onUnlock: (String) -> Boolean) {
         password.undoState.clearHistory()
         visible = false
     }
-    ControlGroup("This page is for the supervisor", Icons.Rounded.Lock) {
-        Text("Enter the developer password to open the live values, tests, logs and power controls.",
-            style = MaterialTheme.typography.bodyMedium, color = ControlGlass.Secondary)
-        ControlFieldSurface(Modifier.fillMaxWidth()) {
-            OutlinedSecureTextField(
-                state = password,
-                inputTransformation = InputTransformation {
-                    if (length > 64) delete(64, length)
-                },
-                label = { Text("Password", maxLines = 1) },
-                textStyle = MaterialTheme.typography.bodyLarge,
-                textObfuscationMode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
-                keyboardOptions = KeyboardOptions(
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done
-                ),
-                onKeyboardAction = { tryUnlock() },
-                trailingIcon = {
-                    GlassIconButton(
-                        if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = if (visible) "Hide the password" else "Show the password",
-                        onClick = { visible = !visible },
-                        tint = ControlGlass.Muted
-                    )
-                },
-                isError = wrong,
-                shape = ControlFieldShape,
-                colors = controlFieldColors(accent)
+    ControlPanel {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            ControlPanelHeading("This page is for the supervisor", Icons.Rounded.Lock)
+            Text("Enter the developer password to open the live values, tests, logs and power controls.",
+                style = MaterialTheme.typography.bodyMedium, color = ControlGlass.Secondary, textAlign = TextAlign.Center)
+            ControlFieldSurface(Modifier.fillMaxWidth()) {
+                OutlinedSecureTextField(
+                    state = password,
+                    inputTransformation = InputTransformation {
+                        if (length > 64) delete(64, length)
+                    },
+                    label = { Text("Password", maxLines = 1) },
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    textObfuscationMode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    onKeyboardAction = { tryUnlock() },
+                    trailingIcon = {
+                        // Not GlassIconButton: its ball is as tall as the field and lay over the border.
+                        IconButton(onClick = { visible = !visible }) {
+                            Icon(if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (visible) "Hide the password" else "Show the password")
+                        }
+                    },
+                    isError = wrong,
+                    shape = ControlFieldShape,
+                    colors = controlFieldColors(accent)
+                )
+            }
+            // Always one line here, so a wrong password does not move the button.
+            Text(
+                if (wrong) "That password is not right. Try again." else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = GarbyColors.Danger,
+                textAlign = TextAlign.Center,
+                minLines = 1
             )
+            ControlButton(
+                text = "Unlock",
+                onClick = ::tryUnlock,
+                enabled = password.text.isNotBlank(),
+                icon = Icons.Rounded.LockOpen,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Hint("Everything for the daily work is on Home. The red STOP needs no password.", textAlign = TextAlign.Center)
         }
-        // Always one line here, so a wrong password does not move the button.
-        Text(
-            if (wrong) "That password is not right. Try again." else "",
-            style = MaterialTheme.typography.bodySmall,
-            color = GarbyColors.Danger,
-            minLines = 1
-        )
-        ControlButton(
-            text = "Unlock",
-            onClick = ::tryUnlock,
-            enabled = password.text.isNotBlank(),
-            icon = Icons.Rounded.LockOpen,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Hint("Everything for the daily work is on Home. The red STOP needs no password.")
     }
 }
 
@@ -1672,7 +1676,11 @@ private fun DeveloperFrame(
 
 /** Scrolls beneath the floating header and dock: their clearance belongs to the content. */
 @Composable
-private fun PageColumn(padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
+private fun PageColumn(
+    padding: PaddingValues,
+    alignment: Alignment.Vertical = Alignment.Top,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -1680,7 +1688,7 @@ private fun PageColumn(padding: PaddingValues, content: @Composable ColumnScope.
             .padding(padding)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, alignment),
         content = content
     )
 }

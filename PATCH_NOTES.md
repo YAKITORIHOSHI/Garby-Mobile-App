@@ -1,5 +1,14 @@
 # GARBY Mobile App - Patch Notes
 
+## The supervisor's page in the middle — 2026-12-31 (versionCode 11)
+
+Owner, about the locked Developer page: "Make this center and fix the eye toggle too."
+
+- The password card stands in the middle between the header and the tabs, with its words centred. While the
+  keyboard is open it moves up, so the field and **Unlock** stay in sight.
+- The eye that shows the password is a plain icon inside the field. It was a glass ball as tall as the field and
+  lay over its border.
+
 ## Start Garby, simple tabs, hallway navigation and updates — 2026-12-24 (versionCode 10)
 
 Owner's list of 2026-12-24.
