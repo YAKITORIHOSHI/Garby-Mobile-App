@@ -38,7 +38,7 @@ Callbacks use the delivered NetworkCapabilities. INTERNET and VALIDATED are both
 
 | Tab | Source | Words and rules |
 | --- | --- | --- |
-| Home | `MainDashboard.kt`, `ui/HallwayMap.kt` | `ui/HomePresentation.kt` |
+| Home | `MainDashboard.kt`, `ui/HallwayMap.kt`, `ui/SensorGauges.kt` | `ui/HomePresentation.kt`, `ui/DashboardIndicators.kt` |
 | Status | `StatusScreen.kt` | `ui/StatusUi.kt` |
 | Map | `MapScreen.kt` | `lowSensorText`, `markerSummary` |
 | Help | `ui/HelpScreen.kt` | `ui/GarbyGuide.kt` |
@@ -46,7 +46,12 @@ Callbacks use the delivered NetworkCapabilities. INTERNET and VALIDATED are both
 
 `TripProgress.kt` turns the Pi's `operator.trip` (step, position 0-999 and, since `SIDETILT-20261224`,
 `stepsCm`) into a place on the hallway, metres to go and the time left. Older robot software gets the
-known route lengths. `HallwayMap` eases between reports while GARBY drives.
+known route lengths. `HallwayMap` eases between reports while GARBY drives, and `TripSteps` marks the part
+of the trip it is in.
+`SensorGauges` draws the bin, the scale and the gas dials with the limits of `ExecutorThresholds`, which are
+the robot's own. `binTriggers` and `gasTriggers` give each its value, word, limit and what is left until it.
+The words describe the reading. "Strong gas near the bin" in the title waits for the robot's own alarm, which
+needs 10 s at a limit and warm sensors.
 `OperatorViewModel.homeControls` carries what Home needs of the operator gate: which requests are blocked
 and why, the one being sent, and what became of the last. Home's requests are the same
 `commands/operator` actions the Developer tab sends.

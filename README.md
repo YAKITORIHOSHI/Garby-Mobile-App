@@ -19,14 +19,16 @@ Pi monitor's emergency stop always decide whether it moves.
   screen without it, the start page opens. When the internet is back, also after the phone was locked or
   asleep, the app goes on by itself as long as the day's sign-in is valid.
 - **Home** has what the daily work needs:
-  - **Where GARBY is:** a map of the hallway with GARBY on it, the way still ahead in blue, metres to go
-    and about how long, as in a car's navigation. The position comes from the robot's wheel steps.
+  - **Where GARBY is:** the hallway from above with GARBY on it, the way still ahead in blue, the part of
+    the trip it is in, metres to go and about how long, as in a car's navigation. The position comes from
+    the robot's wheel steps.
   - **What to do next:** the one step that fits. **Go to the Collection area** at the Base, **Return to
     Base** at the Collection area, and after the red STOP **Continue the trip**, **Go back to the
     start** or **End the trip here**. Every trip asks first. A button that cannot be used says why.
-  - **Bin** and **Air near the bin:** the level, the weight and the three gas sensors live, each on a scale
-    with the limit GARBY uses and what is left until it. Full at 90 cm or less, or 4 kg or more; gas alarm
-    at 700 on one sensor, or with all three raised together (MQ4 400, MQ137 400, MQ135 500).
+  - **Bin** and **Air near the bin:** a picture of the bin, a scale and a dial for each gas sensor, live,
+    each with a word for its state, the limit GARBY uses and what is left until it. Full at 90 cm or less, or
+    4 kg or more; gas alarm at 700 on one sensor, or with all three raised together (MQ4 400, MQ137 400,
+    MQ135 500).
   - **Power** to turn GARBY off or restart it before its power switch is used.
 - **Status** answers "Is GARBY OK?": one sentence with what to do, then each part in plain words with
   Works / Check / Not working, the last trips, and at the Collection area what a trip back still needs.

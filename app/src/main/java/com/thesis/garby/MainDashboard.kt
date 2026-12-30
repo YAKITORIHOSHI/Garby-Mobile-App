@@ -1,18 +1,24 @@
 package com.thesis.garby
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -50,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,6 +68,7 @@ import com.thesis.garby.realtime.DeviceStatus
 import com.thesis.garby.realtime.DeviceStatusUiState
 import com.thesis.garby.realtime.DeviceUiState
 import com.thesis.garby.realtime.DeviceViewModel
+import com.thesis.garby.realtime.ExecutorThresholds
 import com.thesis.garby.realtime.OperatorAction
 import com.thesis.garby.realtime.OperatorStatus
 import com.thesis.garby.realtime.RobotLocation
@@ -74,19 +82,22 @@ import com.thesis.garby.realtime.disposalBlockReason
 import com.thesis.garby.realtime.disposalMessage
 import com.thesis.garby.realtime.parseTripProgress
 import com.thesis.garby.realtime.resolveRobotActivity
+import com.thesis.garby.ui.BinGauge
+import com.thesis.garby.ui.GasDial
 import com.thesis.garby.ui.HallwayMap
 import com.thesis.garby.ui.HomeAction
 import com.thesis.garby.ui.HomeTripState
+import com.thesis.garby.ui.ScaleDial
 import com.thesis.garby.ui.SectionIndicator
 import com.thesis.garby.ui.TriggerUi
+import com.thesis.garby.ui.TripSteps
 import com.thesis.garby.ui.airIndicator
 import com.thesis.garby.ui.binIndicator
 import com.thesis.garby.ui.binTriggers
 import com.thesis.garby.ui.formatAgo
 import com.thesis.garby.ui.formatTimeOfDay
+import com.thesis.garby.ui.gasSummary
 import com.thesis.garby.ui.gasTriggers
-import com.thesis.garby.ui.glass.BandBar
-import com.thesis.garby.ui.glass.BarBand
 import com.thesis.garby.ui.glass.GlassButton
 import com.thesis.garby.ui.glass.GlassButtonStyle
 import com.thesis.garby.ui.glass.GlassDialog
@@ -99,7 +110,9 @@ import com.thesis.garby.ui.glass.GlassTopBar
 import com.thesis.garby.ui.glass.IconOrb
 import com.thesis.garby.ui.glass.LogoBadge
 import com.thesis.garby.ui.glass.ShimmerPanel
+import com.thesis.garby.ui.glass.StatusDot
 import com.thesis.garby.ui.glass.StatusPill
+import com.thesis.garby.ui.hasFreshBinNoEcho
 import com.thesis.garby.ui.homeAction
 import com.thesis.garby.ui.homePlace
 import com.thesis.garby.ui.homeRequest
@@ -109,6 +122,7 @@ import com.thesis.garby.ui.isTrip
 import com.thesis.garby.ui.returnNews
 import com.thesis.garby.ui.severityColor
 import com.thesis.garby.ui.stopChoices
+import com.thesis.garby.ui.tripSign
 import com.thesis.garby.ui.theme.GarbyColors
 import com.thesis.garby.ui.theme.GarbyTheme
 
@@ -460,42 +474,58 @@ private fun TripCard(state: DeviceUiState) {
                 trip.state == HomeTripState.Held -> StatusPill("Waiting", GarbyColors.Caution)
                 trip.state == HomeTripState.Stopped -> StatusPill("Stopped", GarbyColors.Danger)
                 trip.state == HomeTripState.Parked -> StatusPill("Parked", GarbyColors.Ok)
+                trip.pose == null -> StatusPill("Place not known", GarbyColors.Neutral)
                 state.presence == RobotPresence.Live && online -> StatusPill("Last place", GarbyColors.Neutral)
                 else -> StatusPill("Offline", GarbyColors.Danger)
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(
-            trip.title, style = MaterialTheme.typography.headlineSmall, color = GarbyColors.TextPrimary,
-            modifier = Modifier.semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            }
-        )
-        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconOrb(tripSign(trip.move), accent, size = 52.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                trip.title, style = MaterialTheme.typography.headlineSmall, color = GarbyColors.TextPrimary,
+                modifier = Modifier.weight(1f).semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                }
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Text(
             trip.detail, style = MaterialTheme.typography.bodyLarge,
             color = if (trip.state == HomeTripState.Held || trip.state == HomeTripState.Stopped) GarbyColors.Caution
                 else GarbyColors.TextSecondary,
-            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis
+            // On a trip the words change often: two lines keep the map from jumping.
+            minLines = if (trip.step == null) 1 else 2, maxLines = 2, overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(12.dp))
         GlassPanel(
             modifier = Modifier.fillMaxWidth(), tier = GlassTier.Clear, shape = GlassShapes.Inner,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+            contentPadding = PaddingValues(0.dp)
         ) {
-            HallwayMap(trip.pose, trip.toBase, accent, driving = trip.animate)
+            HallwayMap(trip, accent)
+        }
+        trip.step?.let {
+            Spacer(Modifier.height(14.dp))
+            TripSteps(it, accent)
+        }
+        val last = status?.lastArrival?.takeIf { it.confirmedAtMs > 0L }
+        val locale = LocalConfiguration.current.locales[0]
+        val (fact, figure) = when {
+            last != null && trip.state == HomeTripState.Parked && last.point == homePlace(status, state.operator) ->
+                "Arrived" to formatTimeOfDay(last.confirmedAtMs, state.nowMs, locale)
+            trip.distance.isNotEmpty() -> trip.distance to trip.time
+            // Nothing says how far it is: where it was for certain, and when.
+            last != null -> "Last arrived at the ${if (last.point == RobotLocation.PointA) "Base" else "Collection area"}" to
+                formatAgo((state.nowMs - last.confirmedAtMs).coerceAtLeast(0L))
+            else -> return@GlassPanel
         }
         Spacer(Modifier.height(12.dp))
-        val arrived = status?.lastArrival?.takeIf {
-            trip.state == HomeTripState.Parked && it.confirmedAtMs > 0L && it.point == homePlace(status, state.operator)
-        }
-        val locale = LocalConfiguration.current.locales[0]
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (arrived != null) "Arrived" else trip.distance, style = MaterialTheme.typography.titleLarge,
-                color = GarbyColors.TextPrimary, modifier = Modifier.weight(1f))
-            Text(arrived?.let { formatTimeOfDay(it.confirmedAtMs, state.nowMs, locale) } ?: trip.time,
-                style = MaterialTheme.typography.titleLarge, color = accent)
+            Text(fact, style = MaterialTheme.typography.titleLarge, color = GarbyColors.TextPrimary, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Text(figure, style = MaterialTheme.typography.titleLarge, color = accent)
         }
     }
 }
@@ -522,11 +552,29 @@ private fun CardHead(icon: ImageVector, name: String, indicator: SectionIndicato
 
 @Composable
 private fun BinCard(state: DeviceUiState) {
+    val (level, weight) = binTriggers(state, LocalConfiguration.current.locales[0])
     GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         CardHead(Icons.Rounded.DeleteOutline, "Bin", binIndicator(state))
-        Triggers(binTriggers(state, LocalConfiguration.current.locales[0]),
-            "When a limit is reached for 10 seconds, GARBY sounds its alarm and leaves the Base by itself.")
+        Gauges(
+            { BinGauge(level.value, state.hasFreshBinNoEcho(), triggerColor(level)); GaugeText(level) },
+            { ScaleDial(weight.value, ExecutorThresholds.LOAD_TRIGGER_KG, dialBands(weight)); GaugeText(weight) }
+        )
+        GaugeRule("When a limit is reached for 10 seconds, GARBY sounds its alarm and leaves the Base by itself.")
     }
+}
+
+@Composable
+private fun GaugeText(trigger: TriggerUi) {
+    Spacer(Modifier.height(10.dp))
+    Text(trigger.name, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary)
+    Text(trigger.shown, style = MaterialTheme.typography.headlineMedium,
+        color = if (trigger.value == null) GarbyColors.TextMuted else GarbyColors.TextPrimary)
+    StateWord(trigger)
+    Spacer(Modifier.height(4.dp))
+    // A number stays on one line with its unit.
+    Text(trigger.left.replace(Regex("(?<=\\d) "), "\u00A0"), style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary)
+    Spacer(Modifier.height(4.dp))
+    Text(trigger.rule, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted)
 }
 
 @Composable
@@ -540,35 +588,70 @@ private fun AirCard(state: DeviceUiState) {
             Text("Keep people away, open the windows and tell the supervisor.",
                 style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextPrimary)
         }
-        Triggers(gases, "GARBY sounds its alarm and leaves the Base by itself when one sensor is at its alarm limit, " +
-            "or all three are raised, for 10 seconds. Raised now: " +
-            "${gases.count { it.severity != null && it.severity != Severity.Normal }} of 3. " +
-            "The sensors warm up for 3 minutes after GARBY starts and do not count until then.")
+        Gauges(*gases.map<TriggerUi, @Composable ColumnScope.() -> Unit> { gas -> { GasTile(gas) } }.toTypedArray(), padding = 6.dp)
+        Spacer(Modifier.height(12.dp))
+        Text(gasSummary(gases), style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextPrimary)
+        GaugeRule("GARBY sounds its alarm and leaves the Base by itself when one sensor is at its alarm limit, " +
+            "or all three are raised, for 10 seconds. The sensors warm up for 3 minutes after GARBY starts " +
+            "and do not count until then.")
     }
 }
 
-/** Each sensor's reading on a scale with GARBY's own limit, what is left until it, and the rule in words. */
+/** The name of a gas sensor is "Methane (MQ4)": the gas, and under it the part. */
 @Composable
-private fun Triggers(triggers: List<TriggerUi>, rule: String) {
-    triggers.forEach { trigger ->
-        Spacer(Modifier.height(10.dp))
-        GlassPanel(Modifier.fillMaxWidth(), tier = GlassTier.Clear, shape = GlassShapes.Inner,
-            contentPadding = PaddingValues(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(trigger.name, style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextSecondary,
-                    modifier = Modifier.weight(1f))
-                Text(trigger.shown, style = MaterialTheme.typography.headlineSmall,
-                    color = if (trigger.value == null) GarbyColors.TextMuted else GarbyColors.TextPrimary)
-            }
-            BandBar(trigger.value, trigger.scale.last().first,
-                trigger.scale.map { (upper, severity) -> BarBand(upper, severityColor(severity)) })
-            Text(trigger.left, style = MaterialTheme.typography.bodyMedium,
-                color = trigger.severity?.let(::severityColor) ?: GarbyColors.TextMuted)
-            Text(trigger.rule, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted)
+private fun ColumnScope.GasTile(gas: TriggerUi) {
+    Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 120.dp).fillMaxWidth().aspectRatio(1.24f),
+        contentAlignment = Alignment.BottomCenter) {
+        GasDial(gas.value, dialBands(gas), Modifier.fillMaxSize())
+        Text(gas.shown, style = MaterialTheme.typography.titleLarge, maxLines = 1, modifier = Modifier.padding(bottom = 10.dp),
+            color = if (gas.value == null) GarbyColors.TextMuted else GarbyColors.TextPrimary)
+    }
+    Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(gas.name.substringBefore(" ("), style = MaterialTheme.typography.labelMedium, color = GarbyColors.TextPrimary, maxLines = 1)
+        StateWord(gas)
+        Spacer(Modifier.height(4.dp))
+        val (raised, high) = gas.scale.map { it.first.toInt() }
+        for (line in listOf(gas.name.substringAfter("(").trimEnd(')'), "Raised $raised", "Alarm $high")) {
+            Text(line, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted, maxLines = 1)
         }
     }
-    Spacer(Modifier.height(10.dp))
-    Text(rule, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary)
+}
+
+@Composable
+private fun StateWord(trigger: TriggerUi) {
+    val color = triggerColor(trigger)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        StatusDot(color, size = 8.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(trigger.word, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1)
+    }
+}
+
+private fun triggerColor(trigger: TriggerUi) = trigger.severity?.let(::severityColor) ?: GarbyColors.Neutral
+
+private fun dialBands(trigger: TriggerUi) = trigger.scale.map { (upper, severity) -> upper to severityColor(severity) }
+
+/** Side by side, or under each other when the phone's letters are large. */
+@Composable
+private fun Gauges(vararg gauges: @Composable ColumnScope.() -> Unit, padding: Dp = 12.dp) {
+    val tile: @Composable (Modifier, @Composable ColumnScope.() -> Unit) -> Unit = { modifier, gauge ->
+        GlassPanel(modifier.semantics(mergeDescendants = true) {}, tier = GlassTier.Clear, shape = GlassShapes.Inner,
+            contentPadding = PaddingValues(horizontal = padding, vertical = 12.dp), content = gauge)
+    }
+    Spacer(Modifier.height(14.dp))
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { gauges.forEach { tile(Modifier.fillMaxWidth(), it) } }
+    } else {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            gauges.forEach { tile(Modifier.weight(1f).fillMaxHeight(), it) }
+        }
+    }
+}
+
+@Composable
+private fun GaugeRule(text: String) {
+    Spacer(Modifier.height(8.dp))
+    Text(text, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary)
 }
 
 @Composable
@@ -708,5 +791,43 @@ private fun DashboardStoppedPreview() {
             controls = HomeControls(blocked = emptyMap()),
             onSignOut = {}
         )
+    }
+}
+
+@Preview(name = "Trip card, every state", widthDp = 360, heightDp = 3300, showBackground = true, backgroundColor = 0xFF0B0305)
+@Composable
+private fun TripStatesPreview() {
+    fun trip(direction: String, step: Int, op: String, position: Int, hold: String = "", stopped: Boolean = false) =
+        previewDeviceState(if (direction == "OF") RobotState.Outbound else RobotState.Returning).copy(
+            operatorLoaded = true,
+            operator = previewOperator(if (stopped) "IDLE" else if (direction == "OF") "OUTBOUND" else "RETURNING",
+                RobotLocation.InTransit, stopped).copy(motionHold = hold, trip = parseTripProgress(mapOf("direction" to direction,
+                "step" to step, "count" to 5, "op" to op, "current" to true, "position" to position, "reportedAt" to PREVIEW_NOW))))
+    val unknown = previewDeviceState(RobotState.Unknown).let {
+        it.copy(operatorLoaded = true, operator = previewOperator("UNKNOWN", RobotLocation.InTransit).copy(connected = false, trip = null))
+    }
+    GarbyTheme {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (state in listOf(trip("OF", 2, "H", 453), trip("RF", 1, "L", 13), trip("OF", 2, "H", 700, "Front clearance blocked (0.62 m)"),
+                trip("OF", 4, "K", 990), trip("RF", 2, "H", 300, stopped = true), unknown, previewDeviceState())) TripCard(state)
+        }
+    }
+}
+
+@Preview(name = "Sensors, every state", widthDp = 360, heightDp = 3300, showBackground = true, backgroundColor = 0xFF0B0305)
+@Composable
+private fun SensorStatesPreview() {
+    val state = previewDeviceState()
+    val old = SensorReadingUiState(SensorReading(1.2f, "", "", PREVIEW_NOW - 26 * 86_400_000L), isLoading = false, isStale = true)
+    GarbyTheme {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BinCard(state.copy(level = previewReading(95f, "cm"), weight = previewReading(1.4f, "kg")))
+            BinCard(state.copy(level = previewReading(38f, "cm"), weight = previewReading(4.3f, "kg")))
+            BinCard(state.copy(level = previewReading(134f, "cm"), weight = old))
+            BinCard(state.copy(weight = previewReading(3.4f, "kg"), level = SensorReadingUiState(
+                SensorReading(999f, "cm", "", PREVIEW_NOW, noEcho = true), isLoading = false, isStale = false)))
+            AirCard(state.copy(mq4 = previewReading(215f, ""), mq137 = previewReading(556f, ""), mq135 = previewReading(281f, "")))
+            AirCard(state.copy(mq4 = previewReading(612f, ""), mq137 = previewReading(812f, ""), mq135 = old))
+        }
     }
 }

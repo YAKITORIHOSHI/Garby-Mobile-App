@@ -114,12 +114,17 @@ class DashboardIndicatorsTest {
             "Less than 0.1 kg more until the bin counts as full"), bin(90.4f, 3.97f).map { it.left })
         assertEquals(List(2) { "Limit reached: the bin counts as full" }, bin(90f, 4f).map { it.left })
         assertEquals(Severity.High, bin(93f, 20.01f).last().severity)
+        // Farther than the bin is deep: not a bin with room (owner's room, 2026-12-31: 60 to 138 cm by turns).
+        assertEquals("Has room", bin(110f, 0f).first().word)
+        assertEquals("Check the bin" to Severity.Elevated, bin(110.1f, 0f).first().let { it.word to it.severity })
+        assertEquals("Check the bin and its lid", binIndicator(liveState().copy(level = reading(129f), weight = reading(1f))).label)
 
         val gas = gasTriggers(liveState().copy(mq4 = reading(250f), mq137 = reading(450f), mq135 = reading(700f)), Locale.ENGLISH)
         assertEquals(listOf("150 more until it counts as raised", "Raised. 250 more until the alarm", "Alarm limit reached"),
             gas.map { it.left })
         assertEquals(listOf(Severity.Normal, Severity.Elevated, Severity.High), gas.map { it.severity })
         assertEquals("Raised at 500, alarm at 700", gas.last().rule)
+        assertEquals("2 of 3 raised. Nearest to the alarm: Air quality, 700.", gasSummary(gas))
     }
 
     @Test
@@ -134,6 +139,7 @@ class DashboardIndicatorsTest {
             assertNull(trigger.value)
             assertNull(trigger.severity)
         }
+        assertEquals("No gas sensor reports now.", gasSummary(gasTriggers(old, Locale.ENGLISH).take(1)))
     }
 
     @Test

@@ -14,18 +14,23 @@ Owner's list of 2026-12-24.
   called **Start Garby** (was Connect to Garby).
 - **The sign-in ends every day at 5 in the morning.** The phone's approved ID stays the same. It also stays
   after **Sign out** now; before, the phone had to be approved again.
-- **Where GARBY is.** Home draws the hallway with GARBY driving along it, the way ahead in blue, metres to
-  go and the time left, by how far the wheels have taken it.
+- **Where GARBY is.** Home draws the hallway from above, as a car's navigation does: walls, a scale in
+  metres, both places, and GARBY with its wheels and light, pointing where it drives. The way ahead is blue
+  with arrows. Under it stand the five parts of the trip (Leave, Turn, Hallway, Turn, Park), the metres to go
+  and the time left, by how far the wheels have taken it. A sign on GARBY shows when it waits or was
+  stopped, and a "?" when its place is not known.
 - **Tabs for janitors:** Home, Status, Map, Help and Developer. Home has the trips, the choices after the
   red STOP, the bin, the air and power. Status says in one sentence whether GARBY is OK. Help is the guide.
   The words are plain; technical values moved to Developer.
 - **Developer** has four pages: Live, Tests, Logs and Power. New there: both controllers' firmware, the raw
   sensor cards and the robot's own words on the Map.
-- **Triggers in detail** (owner, 2026-12-31: "it was too plain"). Home shows the bin level, the weight and
-  each of the three gas sensors live, on a scale with the robot's own limit, and what is left until it:
-  level 90 cm, weight 4 kg, gas 700 on one sensor or MQ4 400, MQ137 400 and MQ135 500 together. A sensor
-  without a new reading says so with its last value; before, the old weight looked live while the
-  controllers were off. The gas cards under Developer have the same limits.
+- **Sensors to read at a glance** (owner, 2026-12-31: "it was too plain"). Home draws the bin with its trash
+  and the line where it counts as full, a scale with its hand, and a dial for each of the three gas sensors.
+  Each shows the live value, a word for it ("Has room", "Nearly full", "Raised"), the limit the robot itself
+  uses and what is left until it: level 90 cm, weight 4 kg, gas 700 on one sensor or MQ4 400, MQ137 400 and
+  MQ135 500 together. A level deeper than the bin says "Check the bin". A sensor without a new reading says
+  so with its last value; before, the old weight looked live while the controllers were off. The gas cards
+  under Developer have the same limits.
 - **LiDAR on Status.** It said "check" while the Map was fine. With robot software `SIDETILT-20261224` it
   follows the scans.
 - **Seen on rendered pages and corrected:** "Developer" broke in two in the dock, a stopped trip was marked

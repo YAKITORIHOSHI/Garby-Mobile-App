@@ -98,6 +98,9 @@ fun homeRequest(action: OperatorAction, endsTrip: Boolean = false): HomeRequest 
 
 enum class HomeTripState { Live, Held, Stopped, Parked, LastReported, Waiting }
 
+/** The sign beside the title, as in a car's navigation. */
+enum class TripMove { Straight, Turn, Park, Base, Collection, Held, Stopped, Help, Unknown }
+
 data class HomeTrip(
     val title: String,
     val detail: String,
@@ -107,6 +110,9 @@ data class HomeTrip(
     /** The end GARBY drives to; null while it is not on a trip. */
     val toBase: Boolean? = null,
     val animate: Boolean = false,
+    val move: TripMove = TripMove.Unknown,
+    /** The part of the trip GARBY is in, 0 (leave) to 4 (park); null while it is not known. */
+    val step: Int? = null,
     /** Like a car's navigation: "12 m to go" and "about 40 s". */
     val distance: String = "",
     val time: String = ""
@@ -131,6 +137,9 @@ fun homeTrip(
         if (it == RobotLocation.Unknown && operator?.route == null && robotState == RobotState.AtDestination)
             RobotLocation.PointB else it
     }
+    // The Pi reports although the controllers do not: only the motor computer is silent.
+    val silent = if (online && robotPresence(status, nowMs) == RobotPresence.Live)
+        "Its motor computer is off or not connected." else "GARBY is not reporting now."
     val endpoint = place == RobotLocation.PointA || place == RobotLocation.PointB
     if (endpoint && !(robotState.isTrip && controllersLive)) {
         val atBase = place == RobotLocation.PointA
@@ -141,12 +150,13 @@ fun homeTrip(
             title = (if (live) "At the " else "Last seen at the ") + endName(atBase),
             detail = when {
                 activity.activity == RobotActivity.EmergencyStopped -> "The red STOP is on."
-                !live -> "GARBY is not reporting now."
+                !live -> silent
                 atBase -> "Ready for its next trip."
                 else -> "Change the bag, then send GARBY back."
             },
             state = if (live) HomeTripState.Parked else HomeTripState.LastReported,
-            pose = if (atBase) TripPose.AtBase else TripPose.AtCollection
+            pose = if (atBase) TripPose.AtBase else TripPose.AtCollection,
+            move = if (atBase) TripMove.Base else TripMove.Collection
         )
     }
 
@@ -160,18 +170,22 @@ fun homeTrip(
         else -> null
     }
     val distance = trip?.leftCm?.let { "${(it + 99) / 100} m to go" }.orEmpty()
-    fun standing(state: HomeTripState, title: String, detail: String, word: String) =
-        HomeTrip(title, detail, state, pose, toBase, distance = distance, time = word.takeIf { pose != null }.orEmpty())
+    // On the way back the parts are driven in the other order.
+    val step = trip?.takeIf { it.stepsCm.size == 5 && it.step in 0..4 }
+        ?.let { if (it.direction.state == RobotState.Reversing) 4 - it.step else it.step }
+    fun standing(state: HomeTripState, title: String, detail: String, word: String, move: TripMove) =
+        HomeTrip(title, detail, state, pose, toBase, move = move, step = step, distance = distance,
+            time = word.takeIf { pose != null }.orEmpty())
     if (activity.activity == RobotActivity.EmergencyStopped) {
-        return standing(HomeTripState.Stopped, "Stopped by the red STOP", "Choose below what GARBY does next.", "stopped")
+        return standing(HomeTripState.Stopped, "Stopped by the red STOP", "Choose below what GARBY does next.", "stopped", TripMove.Stopped)
     }
     if (activity.activity == RobotActivity.Fault) {
-        return standing(HomeTripState.Stopped, "GARBY needs help", "Ask the supervisor to look at GARBY.", "stopped")
+        return standing(HomeTripState.Stopped, "GARBY needs help", "Ask the supervisor to look at GARBY.", "stopped", TripMove.Help)
     }
     if (!robotState.isTrip || !controllersLive) {
         val title = if (place == RobotLocation.InTransit) "On the way" else "GARBY's place is not known"
-        val detail = if (controllersLive) "The trip was ended here." else "GARBY is not reporting now."
-        return HomeTrip(title, detail, if (pose != null) HomeTripState.LastReported else HomeTripState.Waiting, pose)
+        val detail = if (controllersLive) "The trip was ended here." else silent
+        return HomeTrip(title, detail, if (pose != null) HomeTripState.LastReported else HomeTripState.Waiting, pose, step = step)
     }
 
     val title = when {
@@ -179,7 +193,7 @@ fun homeTrip(
         toBase || robotState == RobotState.Reversing -> "Going back to the ${endName(toBase)}"
         else -> "Going to the ${endName(false)}"
     }
-    if (activity.activity == RobotActivity.Blocked) return standing(HomeTripState.Held, title, activity.detail + ".", "waiting")
+    if (activity.activity == RobotActivity.Blocked) return standing(HomeTripState.Held, title, activity.detail + ".", "waiting", TripMove.Held)
     val fresh = pose != null && trip.current &&
         isFreshTimestamp(trip.reportedAtMs, nowMs, TRIP_POSITION_STALE_MS, TRIP_FUTURE_TOLERANCE_MS)
     return HomeTrip(
@@ -189,6 +203,8 @@ fun homeTrip(
         pose = pose,
         toBase = toBase,
         animate = fresh && activity.activity == RobotActivity.Running,
+        move = trip?.takeIf { it.current }?.let(::tripMove) ?: TripMove.Unknown,
+        step = step,
         distance = distance,
         time = trip?.secondsLeft?.takeIf { fresh }?.let(::aboutTime).orEmpty()
     )
@@ -197,14 +213,24 @@ fun homeTrip(
 internal fun aboutTime(seconds: Int): String =
     if (seconds < 55) "about ${(seconds + 9) / 10 * 10} s" else "about ${(seconds + 30) / 60} min"
 
+private fun tripMove(trip: TripProgress): TripMove = when {
+    trip.operation == "L" || trip.operation == "R" -> TripMove.Turn
+    trip.step == trip.hallwayStep || (trip.step < trip.hallwayStep) != (trip.direction.state == RobotState.Reversing) -> TripMove.Straight
+    else -> TripMove.Park
+}
+
 private fun tripPhase(trip: TripProgress): String {
     val back = trip.direction.state == RobotState.Reversing
     val before = trip.step < trip.hallwayStep
+    // Metres to the end of the hallway: what is left without the steps after it.
+    val straight = trip.leftCm?.let { left ->
+        left - (if (back) trip.stepsCm.take(trip.hallwayStep) else trip.stepsCm.drop(trip.hallwayStep + 1)).sum()
+    }?.takeIf { it > 0 }?.let { " for ${(it + 99) / 100} m" }.orEmpty()
     return when {
         trip.operation == "L" || trip.operation == "R" ->
             if (before == back) "Turning toward its place." else "Turning into the hallway."
         trip.step == trip.hallwayStep ->
-            if (back) "Driving back along the hallway." else "Straight ahead. Then it turns and parks."
+            if (back) "Driving back along the hallway$straight." else "Straight ahead$straight. Then it turns left and parks."
         before != back -> "Driving out to the middle of the hallway."
         back -> "Driving back into its place."
         else -> "Backing into its place."

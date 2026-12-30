@@ -39,10 +39,14 @@ fun binIndicator(state: DeviceUiState): SectionIndicator {
         load == LoadLevel.OutOfRange -> SectionIndicator("The scale needs a check", Severity.High)
         load == LoadLevel.Filling -> SectionIndicator("The bin is getting heavy", Severity.Elevated)
         state.hasFreshBinNoEcho() -> SectionIndicator("The level cannot be seen now", Severity.Elevated)
+        isDeeperThanBin(values[1]) -> SectionIndicator("Check the bin and its lid", Severity.Elevated)
         else -> readingAvailability(readings, values, state, "The bin has room",
             "One bin sensor gives no reading")
     }
 }
+
+/** An echo from below the bin's floor: the bin is not under the sensor, or its lid is open. */
+private fun isDeeperThanBin(level: Float?): Boolean = level != null && level > ExecutorThresholds.BIN_DEPTH_CM * 1.1f
 
 internal fun DeviceUiState.hasFreshBinNoEcho(): Boolean = level.freshReading(this)?.noEcho == true
 
@@ -65,6 +69,8 @@ data class TriggerUi(
     /** Null without a live reading. */
     val value: Float?,
     val shown: String,
+    /** How it is, in a word or two. */
+    val word: String,
     val left: String,
     val rule: String,
     val severity: Severity?,
@@ -81,21 +87,37 @@ fun binTriggers(state: DeviceUiState, locale: Locale): List<TriggerUi> {
     val level = state.level.liveValue(state, ::isUsableBinDistance)
     val weight = state.weight.liveValue(state, weighed)
     val load = weight?.let(::loadLevel)
+    val deeper = isDeeperThanBin(level)
     return listOf(
         TriggerUi(
             "Room above the trash", level, level?.let(cm) ?: "—",
+            word = when {
+                state.hasFreshBinNoEcho() -> "Not seen"
+                level == null -> "No reading"
+                level <= full -> "Full"
+                deeper -> "Check the bin"
+                else -> "Has room"
+            },
             left = when {
                 state.hasFreshBinNoEcho() -> "No echo: the trash is too close or too far away"
                 level == null -> state.level.missing(state, ::isUsableBinDistance, cm)
+                deeper -> "Deeper than the bin: is its lid closed and the bin in its place?"
                 level <= full -> "Limit reached: the bin counts as full"
                 else -> left(level - full, 1f, cm, "more trash until the bin counts as full")
             },
             rule = "Full at ${cm(full)} or less",
-            severity = level?.let { if (it <= full) Severity.Elevated else Severity.Normal },
+            severity = level?.let { if (it <= full || deeper) Severity.Elevated else Severity.Normal },
             scale = listOf(full to Severity.Elevated, 100f to Severity.Normal)
         ),
         TriggerUi(
             "Weight", weight, weight?.let(kg) ?: "—",
+            word = when (load) {
+                null -> "No reading"
+                LoadLevel.Light -> "Has room"
+                LoadLevel.Filling -> "Nearly full"
+                LoadLevel.AtTrigger -> "Full"
+                LoadLevel.OutOfRange -> "Check the scale"
+            },
             left = when {
                 weight == null -> state.weight.missing(state, weighed, kg)
                 load == LoadLevel.OutOfRange -> "Too heavy to be true: the scale needs a check"
@@ -125,6 +147,12 @@ fun gasTriggers(state: DeviceUiState, locale: Locale): List<TriggerUi> = listOf(
     val value = reading.liveValue(state, valid)
     TriggerUi(
         sensor.displayName, value, value?.let(number) ?: "—",
+        word = when {
+            value == null -> "No reading"
+            value >= high -> "High"
+            value >= raised -> "Raised"
+            else -> "Normal"
+        },
         left = when {
             value == null -> reading.missing(state, valid, number)
             value >= high -> "Alarm limit reached"
@@ -135,6 +163,14 @@ fun gasTriggers(state: DeviceUiState, locale: Locale): List<TriggerUi> = listOf(
         severity = value?.let { if (it >= high) Severity.High else if (it >= raised) Severity.Elevated else Severity.Normal },
         scale = listOf(raised to Severity.Normal, high to Severity.Elevated, high * 1.25f to Severity.High)
     )
+}
+
+/** The gas alarm looks at the three together: how many are raised, and which is nearest to its limit. */
+fun gasSummary(gases: List<TriggerUi>): String {
+    val live = gases.filter { it.value != null }
+    val nearest = live.maxByOrNull { it.value ?: 0f } ?: return "No gas sensor reports now."
+    val raised = live.count { it.severity != Severity.Normal }
+    return "$raised of 3 raised. Nearest to the alarm: ${nearest.name.substringBefore(" (")}, ${nearest.shown}."
 }
 
 /** Never "0 cm" while the limit is not reached. */

@@ -8,6 +8,9 @@ object ExecutorThresholds {
     /** Heavier readings are treated as invalid by the executor. */
     const val LOAD_VALID_MAX_KG = 20.0f
 
+    /** The bin's floor as the sensor in the lid sees it (owner, 2026-11-23): an empty bin reads 91 to 98 cm. */
+    const val BIN_DEPTH_CM = 100f
+
     /** The load card turns amber from 75% of the trigger. */
     const val LOAD_CAUTION_KG = 3.0f
 

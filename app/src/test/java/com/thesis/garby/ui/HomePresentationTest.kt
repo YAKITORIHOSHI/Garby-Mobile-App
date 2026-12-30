@@ -123,7 +123,8 @@ class HomePresentationTest {
     fun reportedTravelMovesGarbyInEachDirection() {
         val outbound = presentation(report(position = 465))
         assertEquals("Going to the Collection area", outbound.title)
-        assertEquals("Straight ahead. Then it turns and parks.", outbound.detail)
+        assertEquals("Straight ahead for 23 m. Then it turns left and parks.", outbound.detail)
+        assertEquals(TripMove.Straight to 2, outbound.move to outbound.step)
         assertTrue(outbound.animate)
         assertEquals(false, outbound.toBase)
         assertEquals("24 m to go", outbound.distance)
@@ -135,8 +136,22 @@ class HomePresentationTest {
         assertEquals(true, returning.toBase)
         val reverse = presentation(report(direction = "RB", position = 300, movingState = "REVERSING"))
         assertEquals("Going back to the Collection area", reverse.title)
-        assertEquals("Driving back along the hallway.", reverse.detail)
+        assertEquals("Driving back along the hallway for 13 m.", reverse.detail)
+        assertEquals(TripMove.Straight to 2, reverse.move to reverse.step)
         assertEquals("13 m to go", reverse.distance)
+    }
+
+    @Test
+    fun thePartsOfATripCountInTheOrderGarbyDrivesThem() {
+        fun part(direction: String, state: String, step: Int, op: String) =
+            presentation(report(direction, 500, operation = op, movingState = state, step = step)).let { it.step to it.move }
+        assertEquals(0 to TripMove.Straight, part("OF", "OUTBOUND", 0, "S"))
+        assertEquals(1 to TripMove.Turn, part("OF", "OUTBOUND", 1, "L"))
+        assertEquals(4 to TripMove.Park, part("RF", "RETURNING", 4, "K"))
+        // Reverse to start: the last parts of the route come first.
+        assertEquals(0 to TripMove.Straight, part("OB", "REVERSING", 4, "S"))
+        assertEquals(4 to TripMove.Park, part("OB", "REVERSING", 0, "S"))
+        assertEquals(2 to TripMove.Held, presentation(report().copy(motionHold = "LiDAR obstacle")).let { it.step to it.move })
     }
 
     @Test
