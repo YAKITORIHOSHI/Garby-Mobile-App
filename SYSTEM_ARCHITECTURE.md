@@ -225,7 +225,10 @@ clearance.
   or less as full and shows **No echo** when the board reports a timeout.
   The weight card shows its own threshold at 4.00 kg and treats readings above 20 kg as out
   of range. The robot confirms three bin echoes or two weight samples before automatic disposal.
-  The Air cards display the reported values and ages for monitoring. Gas calibration is unverified.
+  The Air card shows the three gas values against the robot's alarm limits (`ExecutorThresholds`, the same
+  numbers as `RasPi/bridge_core.py`): 700 on one sensor, or MQ4 400, MQ137 400 and MQ135 500 together. The
+  values are for display; GARBY's own report decides whether there is an alarm. Gas calibration is
+  unverified.
 - **System health** reported by the Pi: heartbeat, BLE link, LiDAR, sensor board, CPU
   temperature (warning at 80 °C like the Pi) and decoded `get_throttled` flags (undervoltage,
   throttling, now or since boot), plus the phone's internet and the cloud connection. Values the

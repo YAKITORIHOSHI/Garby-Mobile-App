@@ -61,7 +61,6 @@ import com.thesis.garby.realtime.DeviceStatus
 import com.thesis.garby.realtime.DeviceStatusUiState
 import com.thesis.garby.realtime.DeviceUiState
 import com.thesis.garby.realtime.DeviceViewModel
-import com.thesis.garby.realtime.ExecutorThresholds
 import com.thesis.garby.realtime.OperatorAction
 import com.thesis.garby.realtime.OperatorStatus
 import com.thesis.garby.realtime.RobotLocation
@@ -73,19 +72,21 @@ import com.thesis.garby.realtime.SensorReadingUiState
 import com.thesis.garby.realtime.Severity
 import com.thesis.garby.realtime.disposalBlockReason
 import com.thesis.garby.realtime.disposalMessage
-import com.thesis.garby.realtime.isUsableBinDistance
-import com.thesis.garby.realtime.loadLevel
 import com.thesis.garby.realtime.parseTripProgress
 import com.thesis.garby.realtime.resolveRobotActivity
 import com.thesis.garby.ui.HallwayMap
 import com.thesis.garby.ui.HomeAction
 import com.thesis.garby.ui.HomeTripState
 import com.thesis.garby.ui.SectionIndicator
+import com.thesis.garby.ui.TriggerUi
 import com.thesis.garby.ui.airIndicator
 import com.thesis.garby.ui.binIndicator
+import com.thesis.garby.ui.binTriggers
 import com.thesis.garby.ui.formatAgo
-import com.thesis.garby.ui.formatDecimal
 import com.thesis.garby.ui.formatTimeOfDay
+import com.thesis.garby.ui.gasTriggers
+import com.thesis.garby.ui.glass.BandBar
+import com.thesis.garby.ui.glass.BarBand
 import com.thesis.garby.ui.glass.GlassButton
 import com.thesis.garby.ui.glass.GlassButtonStyle
 import com.thesis.garby.ui.glass.GlassDialog
@@ -218,7 +219,7 @@ fun DashboardContent(
                     onTrip = { confirming = action }, onRequest = { asking = it }, onHelp = onHelp)
             }
             item(key = "bin", contentType = "bin") { BinCard(state) }
-            item(key = "air", contentType = "air") { AirCard(airIndicator(state)) }
+            item(key = "air", contentType = "air") { AirCard(state) }
             item(key = "power", contentType = "power") { PowerCard(controls) { asking = it } }
             fullWidth("footer") { Footer() }
         }
@@ -521,46 +522,53 @@ private fun CardHead(icon: ImageVector, name: String, indicator: SectionIndicato
 
 @Composable
 private fun BinCard(state: DeviceUiState) {
-    val locale = LocalConfiguration.current.locales[0]
     GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         CardHead(Icons.Rounded.DeleteOutline, "Bin", binIndicator(state))
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BinValue("Room above the trash",
-                state.level.reading?.takeIf { !it.noEcho && isUsableBinDistance(it.value) }
-                    ?.let { "${formatDecimal(it.value, 0, locale)} cm" },
-                "Full at ${formatDecimal(ExecutorThresholds.BIN_FULL_DISTANCE_CM, 0, locale)} cm or less",
-                Modifier.weight(1f))
-            BinValue("Weight",
-                state.weight.reading?.takeIf { loadLevel(it.value) != null }
-                    ?.let { "${formatDecimal(it.value, 1, locale)} kg" },
-                "Full at ${formatDecimal(ExecutorThresholds.LOAD_TRIGGER_KG, 0, locale)} kg or more",
-                Modifier.weight(1f))
-        }
+        Triggers(binTriggers(state, LocalConfiguration.current.locales[0]),
+            "When a limit is reached for 10 seconds, GARBY sounds its alarm and leaves the Base by itself.")
     }
 }
 
 @Composable
-private fun BinValue(name: String, value: String?, limit: String, modifier: Modifier) {
-    GlassPanel(modifier, tier = GlassTier.Clear, shape = GlassShapes.Inner, contentPadding = PaddingValues(12.dp)) {
-        Text(name, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary, minLines = 2)
-        Text(value ?: "—", style = MaterialTheme.typography.headlineSmall,
-            color = if (value == null) GarbyColors.TextMuted else GarbyColors.TextPrimary)
-        Text(limit, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted, minLines = 2)
-    }
-}
-
-@Composable
-private fun AirCard(indicator: SectionIndicator) {
+private fun AirCard(state: DeviceUiState) {
+    val indicator = airIndicator(state)
+    val gases = gasTriggers(state, LocalConfiguration.current.locales[0])
     GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         CardHead(Icons.Rounded.Air, "Air near the bin", indicator)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            if (indicator.severity == Severity.High) "Keep people away, open the windows and tell the supervisor."
-            else "GARBY sounds an alarm when its sensors smell strong gas.",
-            style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextSecondary, minLines = 2
-        )
+        if (indicator.severity == Severity.High) {
+            Spacer(Modifier.height(10.dp))
+            Text("Keep people away, open the windows and tell the supervisor.",
+                style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextPrimary)
+        }
+        Triggers(gases, "GARBY sounds its alarm and leaves the Base by itself when one sensor is at its alarm limit, " +
+            "or all three are raised, for 10 seconds. Raised now: " +
+            "${gases.count { it.severity != null && it.severity != Severity.Normal }} of 3. " +
+            "The sensors warm up for 3 minutes after GARBY starts and do not count until then.")
     }
+}
+
+/** Each sensor's reading on a scale with GARBY's own limit, what is left until it, and the rule in words. */
+@Composable
+private fun Triggers(triggers: List<TriggerUi>, rule: String) {
+    triggers.forEach { trigger ->
+        Spacer(Modifier.height(10.dp))
+        GlassPanel(Modifier.fillMaxWidth(), tier = GlassTier.Clear, shape = GlassShapes.Inner,
+            contentPadding = PaddingValues(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(trigger.name, style = MaterialTheme.typography.bodyMedium, color = GarbyColors.TextSecondary,
+                    modifier = Modifier.weight(1f))
+                Text(trigger.shown, style = MaterialTheme.typography.headlineSmall,
+                    color = if (trigger.value == null) GarbyColors.TextMuted else GarbyColors.TextPrimary)
+            }
+            BandBar(trigger.value, trigger.scale.last().first,
+                trigger.scale.map { (upper, severity) -> BarBand(upper, severityColor(severity)) })
+            Text(trigger.left, style = MaterialTheme.typography.bodyMedium,
+                color = trigger.severity?.let(::severityColor) ?: GarbyColors.TextMuted)
+            Text(trigger.rule, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextMuted)
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(rule, style = MaterialTheme.typography.bodySmall, color = GarbyColors.TextSecondary)
 }
 
 @Composable

@@ -271,15 +271,28 @@ internal fun GasCard(sensor: SensorKey, state: SensorReadingUiState, nowMs: Long
             UnavailableCard(icon, title, "This gas sensor is unavailable.")
         else -> {
             val locale = LocalConfiguration.current.locales[0]
+            val raised = ExecutorThresholds.GAS_RAISED.getValue(sensor)
+            val high = ExecutorThresholds.GAS_HIGH
             MetricCard(
                 icon = icon,
                 title = title,
                 accent = if (state.isStale) GarbyColors.Neutral else GarbyColors.Info,
                 pill = { FreshnessPill(state.isStale, "Live", GarbyColors.Info) },
-                footnote = "Calibration unverified.",
+                footnote = "Raised at ${formatDecimal(raised, 0, locale)}, alarm at ${formatDecimal(high, 0, locale)}. " +
+                    "Calibration unverified.",
                 updated = updatedText(reading, nowMs)
             ) {
                 ValueLine(formatDecimal(reading.value, 0, locale), "")
+                Spacer(Modifier.height(10.dp))
+                BandBar(
+                    value = reading.value,
+                    maxValue = high * 1.25f,
+                    bands = listOf(
+                        BarBand(raised, GarbyColors.Ok),
+                        BarBand(high, GarbyColors.Caution),
+                        BarBand(high * 1.25f, GarbyColors.Danger)
+                    )
+                )
             }
         }
     }

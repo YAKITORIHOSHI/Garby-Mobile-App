@@ -10,6 +10,12 @@ object ExecutorThresholds {
 
     /** The load card turns amber from 75% of the trigger. */
     const val LOAD_CAUTION_KG = 3.0f
+
+    /** The gas alarm (RasPi/bridge_core.py, in the sensor board's own units): one sensor this high... */
+    const val GAS_HIGH = 700f
+
+    /** ...or all three raised to these values at the same time. */
+    val GAS_RAISED = mapOf(SensorKey.Mq4 to 400f, SensorKey.Mq137 to 400f, SensorKey.Mq135 to 500f)
 }
 
 /** Match the Pi's usable bin echoes in centimetres. */

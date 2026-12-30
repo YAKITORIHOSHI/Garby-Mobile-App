@@ -24,8 +24,10 @@ Pi monitor's emergency stop always decide whether it moves.
   - **What to do next:** the one step that fits. **Go to the Collection area** at the Base, **Return to
     Base** at the Collection area, and after the red STOP **Continue the trip**, **Go back to the
     start** or **End the trip here**. Every trip asks first. A button that cannot be used says why.
-  - **Bin** (full at 90 cm or less, or 4 kg or more), **Air near the bin**, and **Power** to turn GARBY
-    off or restart it before its power switch is used.
+  - **Bin** and **Air near the bin:** the level, the weight and the three gas sensors live, each on a scale
+    with the limit GARBY uses and what is left until it. Full at 90 cm or less, or 4 kg or more; gas alarm
+    at 700 on one sensor, or with all three raised together (MQ4 400, MQ137 400, MQ135 500).
+  - **Power** to turn GARBY off or restart it before its power switch is used.
 - **Status** answers "Is GARBY OK?": one sentence with what to do, then each part in plain words with
   Works / Check / Not working, the last trips, and at the Collection area what a trip back still needs.
 - **Map:** what the LiDAR sees around GARBY, front at the top, and the low things its front sensor sees,

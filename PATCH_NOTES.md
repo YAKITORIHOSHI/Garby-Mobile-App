@@ -21,6 +21,11 @@ Owner's list of 2026-12-24.
   The words are plain; technical values moved to Developer.
 - **Developer** has four pages: Live, Tests, Logs and Power. New there: both controllers' firmware, the raw
   sensor cards and the robot's own words on the Map.
+- **Triggers in detail** (owner, 2026-12-31: "it was too plain"). Home shows the bin level, the weight and
+  each of the three gas sensors live, on a scale with the robot's own limit, and what is left until it:
+  level 90 cm, weight 4 kg, gas 700 on one sensor or MQ4 400, MQ137 400 and MQ135 500 together. A sensor
+  without a new reading says so with its last value; before, the old weight looked live while the
+  controllers were off. The gas cards under Developer have the same limits.
 - **LiDAR on Status.** It said "check" while the Map was fine. With robot software `SIDETILT-20261224` it
   follows the scans.
 - **Seen on rendered pages and corrected:** "Developer" broke in two in the dock, a stopped trip was marked

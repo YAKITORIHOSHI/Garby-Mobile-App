@@ -49,7 +49,7 @@ object GarbyGuide {
         Step(
             Section.EveryDay, Topic.Send, "Send it to the Collection area",
             lines(
-                "When the bin is full, GARBY sounds its alarm and leaves by itself.",
+                "When the bin is full, GARBY sounds its alarm and leaves by itself. Home shows how much is left until then.",
                 "To send it yourself, press Go to the Collection area on Home.",
                 "Check that its way is clear and stay nearby while it drives."
             ),

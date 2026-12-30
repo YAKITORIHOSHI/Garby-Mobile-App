@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Locale
 
 class DashboardIndicatorsTest {
     private val now = 1_800_000_000_000L
@@ -100,6 +101,39 @@ class DashboardIndicatorsTest {
         assertEquals("Time to empty the bin", indicator.label)
         assertEquals(Severity.Elevated, indicator.severity)
         assertEquals("The scale needs a check", binIndicator(liveState().copy(weight = reading(20.01f))).label)
+    }
+
+    @Test
+    fun triggersSayWhatIsLeftUntilTheRobotsLimit() {
+        fun bin(level: Float, weight: Float) =
+            binTriggers(liveState().copy(level = reading(level), weight = reading(weight)), Locale.ENGLISH)
+        assertEquals(listOf("93 cm", "3.2 kg"), bin(93f, 3.2f).map { it.shown })
+        assertEquals(listOf("3 cm more trash until the bin counts as full", "0.8 kg more until the bin counts as full"),
+            bin(93f, 3.2f).map { it.left })
+        assertEquals(listOf("Less than 1 cm more trash until the bin counts as full",
+            "Less than 0.1 kg more until the bin counts as full"), bin(90.4f, 3.97f).map { it.left })
+        assertEquals(List(2) { "Limit reached: the bin counts as full" }, bin(90f, 4f).map { it.left })
+        assertEquals(Severity.High, bin(93f, 20.01f).last().severity)
+
+        val gas = gasTriggers(liveState().copy(mq4 = reading(250f), mq137 = reading(450f), mq135 = reading(700f)), Locale.ENGLISH)
+        assertEquals(listOf("150 more until it counts as raised", "Raised. 250 more until the alarm", "Alarm limit reached"),
+            gas.map { it.left })
+        assertEquals(listOf(Severity.Normal, Severity.Elevated, Severity.High), gas.map { it.severity })
+        assertEquals("Raised at 500, alarm at 700", gas.last().rule)
+    }
+
+    @Test
+    fun aTriggerNeverShowsAnOldReadingAsLive() {
+        val old = liveState().copy(level = reading(999f, noEcho = true), mq4 = SensorReadingUiState(isLoading = false),
+            weight = reading(0f, ageMs = 26 * 86_400_000L, stale = true))
+        val (level, weight) = binTriggers(old, Locale.ENGLISH)
+        assertEquals("No echo: the trash is too close or too far away", level.left)
+        assertEquals("—" to "No reading now. Last: 0.0 kg, 26 d ago", weight.shown to weight.left)
+        assertEquals("No reading now", gasTriggers(old, Locale.ENGLISH).first().left)
+        for (trigger in listOf(level, weight, gasTriggers(old, Locale.ENGLISH).first())) {
+            assertNull(trigger.value)
+            assertNull(trigger.severity)
+        }
     }
 
     @Test

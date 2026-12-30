@@ -4,6 +4,7 @@ import com.thesis.garby.realtime.DeviceUiState
 import com.thesis.garby.realtime.ExecutorThresholds
 import com.thesis.garby.realtime.HealthLevel
 import com.thesis.garby.realtime.LoadLevel
+import com.thesis.garby.realtime.SensorKey
 import com.thesis.garby.realtime.SensorReading
 import com.thesis.garby.realtime.SensorReadingUiState
 import com.thesis.garby.realtime.Severity
@@ -11,6 +12,7 @@ import com.thesis.garby.realtime.isFresh
 import com.thesis.garby.realtime.isFreshTimestamp
 import com.thesis.garby.realtime.isUsableBinDistance
 import com.thesis.garby.realtime.loadLevel
+import java.util.Locale
 
 /** A display summary only. It never participates in dispatch or return readiness. */
 data class SectionIndicator(
@@ -56,6 +58,94 @@ fun airIndicator(state: DeviceUiState): SectionIndicator {
     return readingAvailability(readings, values, state, "No gas alarm",
         "${values.count { it != null }} of 3 gas sensors work")
 }
+
+/** One sensor against the limit GARBY itself uses (owner, 2026-12-31: the plain cards said too little). */
+data class TriggerUi(
+    val name: String,
+    /** Null without a live reading. */
+    val value: Float?,
+    val shown: String,
+    val left: String,
+    val rule: String,
+    val severity: Severity?,
+    /** Where each colour ends; the last one ends the scale. */
+    val scale: List<Pair<Float, Severity>>
+)
+
+fun binTriggers(state: DeviceUiState, locale: Locale): List<TriggerUi> {
+    val full = ExecutorThresholds.BIN_FULL_DISTANCE_CM
+    val heavy = ExecutorThresholds.LOAD_TRIGGER_KG
+    val cm = { value: Float -> "${formatDecimal(value, 0, locale)} cm" }
+    val kg = { value: Float -> "${formatDecimal(value, 1, locale)} kg" }
+    val weighed = { value: Float -> loadLevel(value) != null }
+    val level = state.level.liveValue(state, ::isUsableBinDistance)
+    val weight = state.weight.liveValue(state, weighed)
+    val load = weight?.let(::loadLevel)
+    return listOf(
+        TriggerUi(
+            "Room above the trash", level, level?.let(cm) ?: "—",
+            left = when {
+                state.hasFreshBinNoEcho() -> "No echo: the trash is too close or too far away"
+                level == null -> state.level.missing(state, ::isUsableBinDistance, cm)
+                level <= full -> "Limit reached: the bin counts as full"
+                else -> left(level - full, 1f, cm, "more trash until the bin counts as full")
+            },
+            rule = "Full at ${cm(full)} or less",
+            severity = level?.let { if (it <= full) Severity.Elevated else Severity.Normal },
+            scale = listOf(full to Severity.Elevated, 100f to Severity.Normal)
+        ),
+        TriggerUi(
+            "Weight", weight, weight?.let(kg) ?: "—",
+            left = when {
+                weight == null -> state.weight.missing(state, weighed, kg)
+                load == LoadLevel.OutOfRange -> "Too heavy to be true: the scale needs a check"
+                load == LoadLevel.AtTrigger -> "Limit reached: the bin counts as full"
+                else -> left(heavy - weight, 0.1f, kg, "more until the bin counts as full")
+            },
+            rule = "Full at ${kg(heavy)} or more",
+            severity = when (load) {
+                null -> null
+                LoadLevel.Light -> Severity.Normal
+                LoadLevel.Filling, LoadLevel.AtTrigger -> Severity.Elevated
+                LoadLevel.OutOfRange -> Severity.High
+            },
+            scale = listOf(ExecutorThresholds.LOAD_CAUTION_KG to Severity.Normal, heavy to Severity.Elevated,
+                heavy * 1.25f to Severity.High)
+        )
+    )
+}
+
+fun gasTriggers(state: DeviceUiState, locale: Locale): List<TriggerUi> = listOf(
+    SensorKey.Mq4 to state.mq4, SensorKey.Mq137 to state.mq137, SensorKey.Mq135 to state.mq135
+).map { (sensor, reading) ->
+    val high = ExecutorThresholds.GAS_HIGH
+    val raised = ExecutorThresholds.GAS_RAISED.getValue(sensor)
+    val number = { value: Float -> formatDecimal(value, 0, locale) }
+    val valid = { value: Float -> value >= 0f }
+    val value = reading.liveValue(state, valid)
+    TriggerUi(
+        sensor.displayName, value, value?.let(number) ?: "—",
+        left = when {
+            value == null -> reading.missing(state, valid, number)
+            value >= high -> "Alarm limit reached"
+            value >= raised -> "Raised. ${left(high - value, 1f, number, "more until the alarm")}"
+            else -> left(raised - value, 1f, number, "more until it counts as raised")
+        },
+        rule = "Raised at ${number(raised)}, alarm at ${number(high)}",
+        severity = value?.let { if (it >= high) Severity.High else if (it >= raised) Severity.Elevated else Severity.Normal },
+        scale = listOf(raised to Severity.Normal, high to Severity.Elevated, high * 1.25f to Severity.High)
+    )
+}
+
+/** Never "0 cm" while the limit is not reached. */
+private fun left(amount: Float, step: Float, unit: (Float) -> String, words: String): String =
+    "${if (amount < step) "Less than ${unit(step)}" else unit(amount)} $words"
+
+private fun SensorReadingUiState.missing(
+    state: DeviceUiState, valid: (Float) -> Boolean, unit: (Float) -> String
+): String = reading?.takeIf { valid(it.value) && it.updatedAtMs > 0L }
+    ?.let { "No reading now. Last: ${unit(it.value)}, ${formatAgo(state.nowMs - it.updatedAtMs)}" }
+    ?: "No reading now"
 
 private fun DeviceUiState.alarmCauses(): List<String> =
     operator?.takeIf { it.connected && it.isFresh(nowMs) && cloudConnected && internetAvailable }
