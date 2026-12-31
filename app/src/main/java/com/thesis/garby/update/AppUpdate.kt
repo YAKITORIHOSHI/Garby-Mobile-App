@@ -136,9 +136,13 @@ private fun signers(info: PackageInfo): Set<String> {
     return signatures.orEmpty().map { it.toCharsString() }.toSet()
 }
 
-/** Android's own installer. It asks the person to confirm, and once for the permission to install. */
+/**
+ * Android's own installer. It asks the person to confirm, and once for the permission to install.
+ * It gets its own window: a phone can leave "Installing…" standing for an hour, and over GARBY nobody
+ * could reach STOP. Opening it again replaces the one that stands.
+ */
 internal fun installIntent(context: Context, apk: File): Intent =
     Intent(Intent.ACTION_VIEW)
         .setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.update", apk),
             "application/vnd.android.package-archive")
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

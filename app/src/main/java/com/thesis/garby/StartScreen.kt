@@ -190,7 +190,8 @@ internal fun startStatus(
         "No internet. Turn on Wi-Fi or mobile data; GARBY goes on by itself.")
     update is UpdateState.Refused -> StartStatus(StartStatusKind.Problem, update.message)
     update is UpdateState.Ready -> StartStatus(StartStatusKind.Fine,
-        "The new version is here. Press Install, then Update.")
+        "The new version is here. Press Install, then Update. If \"Installing…\" stays longer than a minute, " +
+            "open GARBY again and press Install once more.")
     update is UpdateState.Downloading -> StartStatus(StartStatusKind.Working,
         "Getting the new version of this app…", update.percent)
     !errorMessage.isNullOrBlank() -> StartStatus(StartStatusKind.Problem, errorMessage)

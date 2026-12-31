@@ -1,5 +1,17 @@
 # GARBY Mobile App - Patch Notes
 
+## Updates that do not hang — 2026-12-31 (versionCode 12)
+
+Owner: "There was an issue, the installation takes MINUTES."
+
+- **Why.** Google Play Protect had never seen the new file and scanned it for 15 seconds. The phone (Android 12)
+  waits 17 seconds, then left the update standing at "Installing…" and carried it out only after about an hour
+  of use. The second try took seconds, because Google knew the file by then.
+- **Releases** are now scanned once before they are published, so no phone is the first (README, Releases).
+- **The installer has its own window.** It lay over GARBY, so a hanging installation also hid STOP. GARBY's icon
+  now always opens GARBY, and **Install the new version** there replaces the window that hangs. The start page
+  says so.
+
 ## The supervisor's page in the middle — 2026-12-31 (versionCode 11)
 
 Owner, about the locked Developer page: "Make this center and fix the eye toggle too."

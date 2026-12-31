@@ -108,8 +108,11 @@ tests, lint and the release APK, signed with the app's persistent release key fr
 repository secrets (alias `garby-release`, certificate SHA-256 `75:3c:33:52:…:e5:d7`). The build fails
 when the key is missing or different, so every published APK updates the installed app in
 place. Raise `versionCode` in `app/build.gradle.kts` for each release, and name it in the release
-notes as "version code **11**": installed apps read that number and the file's SHA-256 digest from the
-release to decide whether to update.
+notes as "version code **12**": installed apps read that number and the file's SHA-256 digest from the
+release to decide whether to update. Before publishing, open the signed APK once on a phone or emulator with
+the Play Store and install it there by hand (not with `adb install`, which can skip the scan). Google Play
+Protect scans a file it has never seen for about 15 seconds; an Android 12 phone gives up after 17 and can
+then show "Installing…" for an hour. Once Google knows the file, every phone installs it in seconds.
 The `benchmark` APK uses the local development signing key, runs without debug instrumentation,
 and is intended for phone performance checks. Installing it replaces the same app and preserves
 its data when the existing signing key matches; it is not a production-signed release.

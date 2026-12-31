@@ -19,8 +19,8 @@ android {
         // Android 17 target-only changes (local network permission, certificate transparency,
         // background audio, widgets, RFCOMM reads) do not touch this Firebase-only app.
         targetSdk = 37
-        // The release notes name this number ("version code 11"): installed apps compare it at every start.
-        versionCode = 11
+        // The release notes name this number ("version code 12"): installed apps compare it at every start.
+        versionCode = 12
         versionName = "Most Latest · Start Garby"
     }
 
